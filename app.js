@@ -24,7 +24,15 @@
   var REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 
   var $ = function (id) { return document.getElementById(id); };
-  var ss = window.sessionStorage, ls = window.localStorage;
+  // Chrome can block a site from storing anything (Site settings › Cookies: blocked); then sign-in cannot work
+  var ss = null, ls = null;
+  try { ss = window.sessionStorage; ls = window.localStorage; ss.setItem('abans_probe', '1'); ss.removeItem('abans_probe'); } catch (e) { ss = ls = null; }
+  if (!ss) {
+    document.getElementById('google').disabled = true;
+    var n0 = document.getElementById('sg-note'); n0.className = 'sg-note err';
+    n0.innerHTML = 'Chrome is blocking this site from saving data, so Google sign-in cannot work. Tap the icon left of the address › <b>Cookies and site data</b> › <b>Allowed</b> (or Reset permissions), then reload.';
+    return;
+  }
   var token = '', user = null, months = [], selected = '', fileCache = {};
 
   function show(id) { ['s-signin', 's-home', 's-view'].forEach(function (s) { $(s).hidden = s !== id; }); }
