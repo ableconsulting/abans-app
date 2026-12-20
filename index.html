@@ -15,7 +15,7 @@
 <body>
 
 <!-- 1. Sign-in -->
-<section id="s-signin" class="signin" hidden>
+<section id="s-signin" class="signin">
   <div class="sg-top">
     <img src="icons/icon-512.png" alt="" class="sg-logo">
     <h1>ABANS Payroll</h1>
@@ -70,6 +70,12 @@
 </section>
 
 <script>
+  // any error shows on the sign-in screen (never a blank page)
+  window.addEventListener('error', function (e) {
+    var n = document.getElementById('sg-note'); document.getElementById('s-signin').hidden = false;
+    ['s-home', 's-view'].forEach(function (id) { document.getElementById(id).hidden = true; });
+    if (n) { n.className = 'sg-note err'; n.textContent = 'App error: ' + (e.message || 'unknown') + (e.lineno ? ' (line ' + e.lineno + ')' : ''); }
+  });
   // Filled in when GitHub publishes this page (.github/workflows/pages.yml); never written into the repository.
   window.ABANS_APP = { clientId: '__GOOGLE_CLIENT_ID__', dashboardsUrl: '__DASHBOARDS_URL__' };
 </script>
