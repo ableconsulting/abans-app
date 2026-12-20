@@ -1,7 +1,7 @@
 # ABANS Payroll app
 
 The installable phone app for the ABANS payroll dashboards, published with GitHub Pages (`index.html`, `app.js`,
-`app.css`). It opens on a **Continue with Google** screen (ableconsulting.in accounts only), then shows the months and the
+`app.css`). It opens on a **Continue with Google** screen (only the Google accounts listed on the sign-in client), then shows the months and the
 dashboards, read straight from Drive with the signed-in person's own access, inside the app.
 
 - **No salary data here.** The repository holds only the app. Dashboards are downloaded from Drive for whoever signs in,
@@ -13,8 +13,10 @@ dashboards, read straight from Drive with the signed-in person's own access, ins
   sign-in works whatever account the browser uses.
 - **What is not in the app yet:** the Audit tab and saving JV remarks (both need the Apps Script page). The menu's
   **Open in browser** and **Developer console** links still open the Apps Script page (`DASHBOARDS_URL`).
-- **Who can use it:** only accounts in ableconsulting.in (the Google sign-in client is "Internal"). People outside the
-  company who were shared the dashboards keep using the dashboards page in a browser.
+- **Who can use it:** the Google sign-in client is **External** and stays in **Testing**: only the accounts listed under
+  **Audience › Test users** (up to 100, company or Gmail) can sign in, and Google shows them an "unverified app" notice
+  once. Don't press **Publish app**: that would open sign-in to every Google account and need Google's paid review for
+  Drive access. Each person still sees only the dashboards shared with them on Drive.
 - The dashboard folder IDs are in `app.js` (not secret: they open only for people they are shared with). The /exec address
   and the client ID come in at publish time (`.github/workflows/pages.yml`).
 - The code, rules and history of the dashboards are in `ableconsulting/abans-payroll-code` (read its CLAUDE.md).
@@ -25,7 +27,8 @@ dashboards, read straight from Drive with the signed-in person's own access, ins
 2. **Google sign-in client** (as office@ableconsulting.in, at console.cloud.google.com):
    1. Create a project, e.g. **ABANS App**.
    2. **APIs & Services › Library › Google Drive API › Enable.**
-   3. **Google Auth Platform › Branding:** app name **ABANS Payroll**, support email office@; **Audience:** Internal.
+   3. **Google Auth Platform › Branding:** app name **ABANS Payroll**, support email office@; **Audience:** External, then
+      **Audience › Test users › Add users** for everyone allowed.
    4. **Data access › Add or remove scopes:** `.../auth/drive.readonly`, `openid`, `.../auth/userinfo.email`,
       `.../auth/userinfo.profile`.
    5. **Clients › Create client › Web application**, name **ABANS app**. Authorised JavaScript origin

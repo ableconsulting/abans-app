@@ -13,7 +13,6 @@
   var CFG = window.ABANS_APP || {};
   var CLIENT_ID = /^__/.test(CFG.clientId || '') ? '' : CFG.clientId;
   var WEB_URL = /^__/.test(CFG.dashboardsUrl || '') ? '' : CFG.dashboardsUrl;
-  var DOMAIN = 'ableconsulting.in';
   var SCOPE = 'openid email profile https://www.googleapis.com/auth/drive.readonly';
   // the live dashboard folders on Drive (not secret: they open only for people they are shared with)
   var MAIN_ROOT = '1vstwBbAg537afYtBD2AP8Qax6wxY7Zu-';   // ABANS Payroll Dashboard
@@ -52,7 +51,7 @@
       client_id: CLIENT_ID, redirect_uri: REDIRECT, response_type: 'token', scope: SCOPE,
       include_granted_scopes: 'true', state: state
     };
-    // no "hd": the company's Google organisation is registered under another domain; the email is checked after sign-in
+    // who may sign in is decided by Google: the client is "External" in Testing, and only its listed test users get in
     if (hint) q.login_hint = hint;
     q.prompt = silent ? 'none' : (hint ? '' : 'select_account');
     if (!q.prompt) delete q.prompt;
@@ -87,7 +86,7 @@
     $('google').disabled = !CLIENT_ID;
     var n = $('sg-note');
     n.className = 'sg-note' + (err ? ' err' : '');
-    n.innerHTML = msg ? esc(msg) : (CLIENT_ID ? 'Use your <b>ableconsulting.in</b> account.' : 'Setup not finished: the app is not connected to Google yet.');
+    n.innerHTML = msg ? esc(msg) : (CLIENT_ID ? 'Sign in with the Google account you were given access with.' : 'Setup not finished: the app is not connected to Google yet.');
   }
 
   // ------------------------------------------------------------------ Google APIs
@@ -158,7 +157,6 @@
     return api('https://openidconnect.googleapis.com/v1/userinfo').then(function (u) {
       user = u;
       var email = String(u.email || '').toLowerCase();
-      if (!/@ableconsulting\.in$/.test(email)) { ss.clear(); ls.removeItem('abans_email'); throw new Error('domain'); }
       ls.setItem('abans_email', email);
       return email;
     });
@@ -294,7 +292,6 @@
     show('s-home');
     loadUser().then(function () { greet(); return loadIndex(); }).then(renderHome).catch(function (e) {
       if (e.message === 'signin') return;
-      if (e.message === 'domain') return signinScreen('Please use your ableconsulting.in account.', true);
       $('loading').hidden = true;
       note('Could not load the dashboards (' + e.message + '). Pull down or reopen the app to try again.', true);
     });
