@@ -24,14 +24,18 @@
 <div class="logo"><img src="icons/icon-192.png" alt=""><div><b>ABANS Payroll</b><span>Dashboards and developer console</span></div></div>
 <a class="btn" id="dash">Dashboards<span>Live payroll dashboards</span></a>
 <a class="btn dark" id="dev">Developer console<span>Jenil and office@ only</span></a>
-<p class="note">Google asks which account to use: pick your <b>ableconsulting.in</b> account. Close the page with &times; to come back here.</p>
+<p class="note">Opens in Chrome, signed in with your <b>ableconsulting.in</b> account. Go back to return here.</p>
 <script>
   // The live dashboards page (Google Apps Script). Filled in when GitHub publishes this page, from the repository secret
   // DASHBOARDS_URL; it is never written into the repository.
   var URL_ = '__DASHBOARDS_URL__';
-  // Google refuses to be shown inside another page, and a phone signed in to a personal Google account first opens
-  // the wrong account. So each button opens Google's account chooser, which then goes straight to the page.
-  function via(u) { return 'https://accounts.google.com/AccountChooser?continue=' + encodeURIComponent(u); }
+  // Google refuses to be shown inside another page, and the app's own browser panel opens the page with the wrong Google
+  // account ("Sorry, unable to open the file at present"). So on Android each button opens the page in Chrome itself,
+  // where the dashboards work; elsewhere it is a plain link.
+  function via(u) {
+    if (!/Android/i.test(navigator.userAgent)) return u;
+    return 'intent://' + u.replace(/^https:\/\//, '') + '#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=' + encodeURIComponent(u) + ';end';
+  }
   document.getElementById('dash').href = via(URL_);
   document.getElementById('dev').href = via(URL_ + (URL_.indexOf('?') < 0 ? '?' : '&') + 'dev=1');
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});

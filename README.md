@@ -2,7 +2,7 @@
 
 The installable phone app for the ABANS payroll dashboards. It is one small launcher page published with GitHub Pages, with
 the ABANS icon: two buttons, **Dashboards** and **Developer console**, open the live dashboards page (Google Apps Script)
-in an in-app browser panel, with ✕ back to the app.
+in Chrome itself (on Android; a plain link elsewhere).
 
 - **No salary data here.** The page only links to the dashboards page; everything shown still needs the person's own Google
   sign-in and Drive access. Nothing is cached on the phone (`sw.js` stores nothing).
@@ -12,9 +12,9 @@ in an in-app browser panel, with ✕ back to the app.
   Chrome while the dashboards page works there: a `/u/1/` in it makes Google use that phone's second account (e.g. the
   work account when a personal one is first).
 - **Why a launcher, not a frame (20-12-26):** inside a frame Google's sign-in refuses to load ("www.google.com refused to
-  connect"), even with a third-party-cookie exception. Each button goes through Google's account chooser, because a phone
-  whose Chrome is signed in to a personal account otherwise opens the page with that account ("Sorry, unable to open the
-  file at present").
+  connect"), even with a third-party-cookie exception. The app's own browser panel, even through Google's account chooser,
+  showed "Sorry, unable to open the file at present" while the same address worked in a Chrome tab, so on Android the
+  buttons open Chrome itself (an `intent://` link).
 - The code, rules and history of the dashboards are in `ableconsulting/abans-payroll-code` (read its CLAUDE.md).
 
 ## One-time setup
