@@ -1,0 +1,44 @@
+name: Publish app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the page with the dashboards link
+        env:
+          DASHBOARDS_URL: ${{ secrets.DASHBOARDS_URL }}
+        run: |
+          set -eu
+          # the general address works for every account the dashboards are shared with (also outside the company domain)
+          id=$(printf '%s' "$DASHBOARDS_URL" | sed -nE 's#^https://script\.google\.com/(a/macros/[^/]+/|a/[^/]+/macros/|macros/)s/([A-Za-z0-9_-]+)/exec$#\2#p')
+          if [ -z "$id" ]; then echo "The secret DASHBOARDS_URL is missing or is not a web app address ending in /exec (Settings > Secrets and variables > Actions)."; exit 1; fi
+          mkdir _site
+          cp -r index.html manifest.webmanifest sw.js icons _site/
+          sed -i "s#__DASHBOARDS_URL__#https://script.google.com/macros/s/$id/exec#" _site/index.html
+          grep -q '__DASHBOARDS_URL__' _site/index.html && { echo "Placeholder left"; exit 1; } || true
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4
