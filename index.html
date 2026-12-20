@@ -10,28 +10,30 @@
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <style>
-  *{box-sizing:border-box}html,body{margin:0;height:100%;background:#fff;font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#0a0a0a}
-  body{display:flex;flex-direction:column;height:100dvh}
-  .bar{flex:none;display:flex;align-items:center;gap:8px;padding:6px 10px;padding-top:max(6px,env(safe-area-inset-top));background:#0a0a0a;color:#fff}
-  .bar b{margin-right:auto;font-size:14px}.bar button,.bar a{border:1px solid #3f3f46;background:none;color:#fff;border-radius:7px;height:28px;padding:0 10px;font:inherit;font-size:12.5px;text-decoration:none;display:inline-flex;align-items:center}
-  iframe{flex:1;width:100%;border:0;display:block}
-  .help{display:none;padding:10px 14px;background:#fef3c7;color:#92400e;font-size:13px}.help.on{display:block}
+  *{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#0a0a0a;color:#fff;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+  body{display:flex;flex-direction:column;min-height:100dvh;padding:max(24px,env(safe-area-inset-top)) 22px 24px}
+  .logo{display:flex;align-items:center;gap:12px;margin:12px 0 34px}.logo img{width:52px;height:52px;border-radius:12px}
+  .logo b{font-size:20px}.logo span{display:block;color:#a1a1aa;font-size:13px}
+  a.btn{display:block;text-decoration:none;color:#0a0a0a;background:#fff;border-radius:14px;padding:18px 18px;margin-bottom:14px;font-weight:600;font-size:17px}
+  a.btn span{display:block;font-weight:400;font-size:13px;color:#52525b;margin-top:2px}
+  a.btn.dark{background:#18181b;color:#fff;border:1px solid #3f3f46}a.btn.dark span{color:#a1a1aa}
+  .note{margin-top:auto;color:#a1a1aa;font-size:12.5px}
 </style>
 </head>
 <body>
-<div class="bar"><b>ABANS Payroll</b><button id="reload" type="button">Reload</button><a id="open" target="_blank" rel="noopener">Sign in</a></div>
-<div class="help" id="help">Not loading? Tap <b>Sign in</b>, sign in to Google with your work account, then come back and tap <b>Reload</b>.</div>
-<iframe id="app" title="ABANS dashboards" allow="clipboard-write; fullscreen" referrerpolicy="no-referrer"></iframe>
+<div class="logo"><img src="icons/icon-192.png" alt=""><div><b>ABANS Payroll</b><span>Dashboards and developer console</span></div></div>
+<a class="btn" id="dash">Dashboards<span>Live payroll dashboards</span></a>
+<a class="btn dark" id="dev">Developer console<span>Jenil and office@ only</span></a>
+<p class="note">Google asks which account to use: pick your <b>ableconsulting.in</b> account. Close the page with &times; to come back here.</p>
 <script>
   // The live dashboards page (Google Apps Script). Filled in when GitHub publishes this page, from the repository secret
   // DASHBOARDS_URL; it is never written into the repository.
   var URL_ = '__DASHBOARDS_URL__';
-  var f = document.getElementById('app'), help = document.getElementById('help');
-  document.getElementById('open').href = URL_;
-  var loaded = false; f.addEventListener('load', function () { loaded = true; });
-  function go() { loaded = false; help.classList.remove('on'); f.src = URL_ + (URL_.indexOf('?') < 0 ? '?' : '&') + 'app=1'; setTimeout(function () { if (!loaded) help.classList.add('on'); }, 12000); }
-  document.getElementById('reload').addEventListener('click', go);
-  go();
+  // Google refuses to be shown inside another page, and a phone signed in to a personal Google account first opens
+  // the wrong account. So each button opens Google's account chooser, which then goes straight to the page.
+  function via(u) { return 'https://accounts.google.com/AccountChooser?continue=' + encodeURIComponent(u); }
+  document.getElementById('dash').href = via(URL_);
+  document.getElementById('dev').href = via(URL_ + (URL_.indexOf('?') < 0 ? '?' : '&') + 'dev=1');
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
 </script>
 </body>
