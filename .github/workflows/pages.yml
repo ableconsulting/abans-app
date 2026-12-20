@@ -27,7 +27,7 @@ jobs:
       - name: Build the page with the dashboards link
         env:
           DASHBOARDS_URL: ${{ secrets.DASHBOARDS_URL }}
-          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID || secrets.GOOGLE_CLIENT_ID }}
         run: |
           set -eu
           # the general address works for every account the dashboards are shared with (also outside the company domain)
