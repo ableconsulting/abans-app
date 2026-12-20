@@ -171,8 +171,9 @@
   }
 
   function greet() {
-    var h = new Date().getHours(), first = String(user.given_name || user.name || user.email || '').split(/[\s@.]/)[0];
-    $('hello').textContent = (h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening') + (first ? ', ' + first.charAt(0).toUpperCase() + first.slice(1) : '');
+    var h = Number(new Date().toLocaleString('en-US', { hour: 'numeric', hour12: false, timeZone: 'Asia/Kolkata' })) % 24, first = String(user.given_name || user.name || user.email || '').split(/[\s@.]/)[0];
+    // Indian time: 5 am to noon morning, to 5 pm afternoon, to 10 pm evening, otherwise "Hello" (late night)
+    $('hello').textContent = (h >= 5 && h < 12 ? 'Good morning' : h >= 12 && h < 17 ? 'Good afternoon' : h >= 17 && h < 22 ? 'Good evening' : 'Hello') + (first ? ', ' + first.charAt(0).toUpperCase() + first.slice(1) : '');
     var me = $('me');
     me.textContent = (first || '?').charAt(0).toUpperCase();
     if (user.picture) { var img = new Image(); img.alt = ''; img.referrerPolicy = 'no-referrer'; img.onload = function () { me.textContent = ''; me.appendChild(img); }; img.src = user.picture; }
