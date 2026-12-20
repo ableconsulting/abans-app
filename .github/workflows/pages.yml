@@ -30,8 +30,14 @@ jobs:
         run: |
           set -eu
           # the general address works for every account the dashboards are shared with (also outside the company domain)
-          id=$(printf '%s' "$DASHBOARDS_URL" | sed -nE 's#^https://script\.google\.com/(a/macros/[^/]+/|a/[^/]+/macros/|macros/)s/([A-Za-z0-9_-]+)/exec$#\2#p')
-          if [ -z "$id" ]; then echo "The secret DASHBOARDS_URL is missing or is not a web app address ending in /exec (Settings > Secrets and variables > Actions)."; exit 1; fi
+          # only the web app's ID is used: spaces, /u/1/, the company-domain part and anything after /exec (e.g. ?m=Nov-26) are ignored
+          id=$(printf '%s' "$DASHBOARDS_URL" | tr -d '[:space:]' | sed -nE 's#^https://script\.google\.com/.*/s/([A-Za-z0-9_-]{20,})/exec([?#].*)?$#\1#p')
+          if [ -z "$id" ]; then
+            echo "The secret DASHBOARDS_URL is not a dashboards web app address."
+            echo "Expected: https://script.google.com/.../s/<long ID>/exec (open the dashboards page, copy the address)."
+            printf 'The value starts with "%s" and is %s characters long.\n' "$(printf '%s' "$DASHBOARDS_URL" | tr -d '[:space:]' | cut -c1-24)" "$(printf '%s' "$DASHBOARDS_URL" | wc -c)"
+            exit 1
+          fi
           mkdir _site
           cp -r index.html manifest.webmanifest sw.js icons _site/
           sed -i "s#__DASHBOARDS_URL__#https://script.google.com/macros/s/$id/exec#" _site/index.html
