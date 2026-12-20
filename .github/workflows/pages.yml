@@ -30,19 +30,20 @@ jobs:
         run: |
           set -eu
           # the general address works for every account the dashboards are shared with (also outside the company domain)
-          # only the web app's ID is used: spaces, /u/1/ and anything after /exec (e.g. ?m=Nov-26) are ignored
-          id=$(printf '%s' "$DASHBOARDS_URL" | tr -d '[:space:]' | sed -nE 's#^https://script\.google\.com/.*/s/([A-Za-z0-9_-]{20,})/exec([?#].*)?$#\1#p')
-          if [ -z "$id" ]; then
+          # the address is used exactly as given (keeping /a/macros/<domain>/ or /u/1/, which choose the Google account),
+          # without spaces and without anything after /exec (e.g. ?m=Nov-26)
+          url=$(printf '%s' "$DASHBOARDS_URL" | tr -d '[:space:]' | sed -E 's#(/exec)[?#].*$#\1#')
+          if ! printf '%s' "$url" | grep -Eq '^https://script\.google\.com/[A-Za-z0-9._/-]*/s/[A-Za-z0-9_-]{20,}/exec$'; then
             echo "The secret DASHBOARDS_URL is not a dashboards web app address."
-            echo "Expected: https://script.google.com/.../s/<long ID>/exec (open the dashboards page, copy the address)."
-            printf 'The value starts with "%s" and is %s characters long.\n' "$(printf '%s' "$DASHBOARDS_URL" | tr -d '[:space:]' | cut -c1-24)" "$(printf '%s' "$DASHBOARDS_URL" | wc -c)"
+            echo "Expected: https://script.google.com/.../s/<long ID>/exec (open the dashboards page in Chrome, copy the address)."
+            printf 'The value starts with "%s" and is %s characters long.\n' "$(printf '%s' "$url" | cut -c1-24)" "$(printf '%s' "$url" | wc -c)"
             exit 1
           fi
+          # shape of the address, to compare with the one that works in Chrome (not the whole ID)
+          printf 'Using: %s\n' "$(printf '%s' "$url" | sed -E 's#(/s/[A-Za-z0-9_-]{6})[A-Za-z0-9_-]*([A-Za-z0-9_-]{4}/exec)$#\1…\2#')"
           mkdir _site
           cp -r index.html manifest.webmanifest sw.js icons _site/
-          # the company-domain address makes Google use the ableconsulting.in account, also on a phone whose first
-          # (default) Google account is a personal one: the general address would open with that account and fail
-          sed -i "s#__DASHBOARDS_URL__#https://script.google.com/a/macros/ableconsulting.in/s/$id/exec#" _site/index.html
+          sed -i "s#__DASHBOARDS_URL__#$url#" _site/index.html
           grep -q '__DASHBOARDS_URL__' _site/index.html && { echo "Placeholder left"; exit 1; } || true
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
