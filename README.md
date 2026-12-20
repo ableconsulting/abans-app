@@ -7,6 +7,9 @@ live dashboards page (Google Apps Script) inside its own window, with the ABANS 
   sign-in and Drive access. Nothing is cached on the phone (`sw.js` stores nothing).
 - **The dashboards link is not in the repository.** It comes from the secret `DASHBOARDS_URL` when the page is published
   (`.github/workflows/pages.yml`).
+- The app opens the dashboards through the ableconsulting.in address, so Google uses the work account even when the
+  phone's first Google account is a personal one. People who only have a personal (e.g. gmail.com) account use the
+  dashboards page in the browser instead.
 - Opening a dashboard file shows it in an in-app browser panel with ✕ back to the app: Google's frame around Apps Script
   pages allows no more.
 - The code, rules and history of the dashboards are in `ableconsulting/abans-payroll-code` (read its CLAUDE.md).

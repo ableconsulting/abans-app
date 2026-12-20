@@ -30,7 +30,7 @@ jobs:
         run: |
           set -eu
           # the general address works for every account the dashboards are shared with (also outside the company domain)
-          # only the web app's ID is used: spaces, /u/1/, the company-domain part and anything after /exec (e.g. ?m=Nov-26) are ignored
+          # only the web app's ID is used: spaces, /u/1/ and anything after /exec (e.g. ?m=Nov-26) are ignored
           id=$(printf '%s' "$DASHBOARDS_URL" | tr -d '[:space:]' | sed -nE 's#^https://script\.google\.com/.*/s/([A-Za-z0-9_-]{20,})/exec([?#].*)?$#\1#p')
           if [ -z "$id" ]; then
             echo "The secret DASHBOARDS_URL is not a dashboards web app address."
@@ -40,7 +40,9 @@ jobs:
           fi
           mkdir _site
           cp -r index.html manifest.webmanifest sw.js icons _site/
-          sed -i "s#__DASHBOARDS_URL__#https://script.google.com/macros/s/$id/exec#" _site/index.html
+          # the company-domain address makes Google use the ableconsulting.in account, also on a phone whose first
+          # (default) Google account is a personal one: the general address would open with that account and fail
+          sed -i "s#__DASHBOARDS_URL__#https://script.google.com/a/macros/ableconsulting.in/s/$id/exec#" _site/index.html
           grep -q '__DASHBOARDS_URL__' _site/index.html && { echo "Placeholder left"; exit 1; } || true
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
