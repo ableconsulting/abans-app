@@ -6,4 +6,6 @@ there, not here.
 
 - Never put salary data, the /exec addresses or any other secret in this repository: the dashboards link comes from the
   `DASHBOARDS_URL` secret at publish time.
-- The page must not cache anything on the phone.
+- The page must not cache anything on the phone, and dashboards stay in the sandboxed frame (no `allow-same-origin`), so
+  their code can never reach the sign-in.
+- The Google client ID is a repository variable (`GOOGLE_CLIENT_ID`), not a secret.

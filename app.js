@@ -1,0 +1,304 @@
+/*
+ * ABANS Payroll app.
+ *
+ * The app signs in with Google itself ("Continue with Google", company accounts only) and reads the dashboard files
+ * straight from Drive with that person's own access, so it works whatever Google account the phone's browser uses.
+ * (Google's own dashboards page always uses the browser's main account; see README.md.)
+ *
+ * Nothing is stored on the phone except the signed-in email (to skip the account chooser next time). The sign-in itself
+ * lasts until the app is closed. Dashboards are shown in a sandboxed frame that cannot reach the sign-in.
+ */
+(function () {
+  'use strict';
+  var CFG = window.ABANS_APP || {};
+  var CLIENT_ID = /^__/.test(CFG.clientId || '') ? '' : CFG.clientId;
+  var WEB_URL = /^__/.test(CFG.dashboardsUrl || '') ? '' : CFG.dashboardsUrl;
+  var DOMAIN = 'ableconsulting.in';
+  var SCOPE = 'openid email profile https://www.googleapis.com/auth/drive.readonly';
+  // the live dashboard folders on Drive (not secret: they open only for people they are shared with)
+  var MAIN_ROOT = '1vstwBbAg537afYtBD2AP8Qax6wxY7Zu-';   // ABANS Payroll Dashboard
+  var OTHER_ROOT = '1Lt6IJcfSx--qVyF6mzJNUQATId7ws4d2';  // Other Dashboards, one folder per month
+  // SHA-256 of the two developer accounts (only shows the menu link; the console itself checks who you are)
+  var DEV_HASHES = ['ad30439e05d57d4c568c2aa495998fc73cd910ddb11d0733c046f9c96c738ae7', 'b0bae52ed797656392f022552cefc664f25fb8fc1d8ec89a07b970aaad37e18f'];
+  var REPORT_ORDER = ['Payroll JV Summary (MIS-01)', 'Grouped Payroll JV Summary (MIS-02)', 'Tax & Contributions Summary', 'Food Coupons', 'PF', 'ESIC', 'PT', 'Income Tax', 'Loan Deduction Summary', 'NPS'];
+  var MON = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
+  var REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
+
+  var $ = function (id) { return document.getElementById(id); };
+  var ss = window.sessionStorage, ls = window.localStorage;
+  var token = '', user = null, months = [], selected = '', fileCache = {};
+
+  function show(id) { ['s-signin', 's-home', 's-view'].forEach(function (s) { $(s).hidden = s !== id; }); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+  function monthKey(s) { var m = /([A-Za-z]{3})-(\d{2})/.exec(s || ''); return m && MON[m[1]] !== undefined ? (2000 + Number(m[2])) * 12 + MON[m[1]] : -1; }
+  function monthEnd(tag) {
+    var m = /^([A-Z][a-z]{2})-(\d{2})$/.exec(tag); if (!m) return '';
+    var y = 2000 + Number(m[2]), mi = MON[m[1]], d = new Date(Date.UTC(y, mi + 1, 0));
+    return y + '-' + ('0' + (mi + 1)).slice(-2) + '-' + ('0' + d.getUTCDate()).slice(-2);
+  }
+  function longMonth(tag) {
+    var m = /^([A-Z][a-z]{2})-(\d{2})$/.exec(tag); if (!m) return tag;
+    return new Date(2000 + Number(m[2]), MON[m[1]], 1).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+  }
+
+  // ------------------------------------------------------------------ sign-in (Google OAuth, browser redirect)
+
+  function signIn(silent) {
+    if (!CLIENT_ID) { note('The app is not connected to Google yet (GOOGLE_CLIENT_ID is not set; see README).', true); return; }
+    var state = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    ss.setItem('abans_state', state);
+    var hint = ls.getItem('abans_email') || '';
+    var q = {
+      client_id: CLIENT_ID, redirect_uri: REDIRECT, response_type: 'token', scope: SCOPE,
+      include_granted_scopes: 'true', state: state, hd: DOMAIN
+    };
+    if (hint) q.login_hint = hint;
+    q.prompt = silent ? 'none' : (hint ? '' : 'select_account');
+    if (!q.prompt) delete q.prompt;
+    location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + Object.keys(q).map(function (k) { return k + '=' + encodeURIComponent(q[k]); }).join('&'));
+  }
+
+  // back from Google: #access_token=…&expires_in=…&state=…  or  #error=…
+  function takeRedirect() {
+    if (!/[#&](access_token|error)=/.test(location.hash)) return null;
+    var p = {};
+    location.hash.slice(1).split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) p[decodeURIComponent(kv.slice(0, i))] = decodeURIComponent(kv.slice(i + 1)); });
+    history.replaceState(null, '', REDIRECT);
+    var want = ss.getItem('abans_state'); ss.removeItem('abans_state');
+    if (!want || p.state !== want) return { error: 'state' };
+    if (p.access_token) {
+      ss.setItem('abans_token', p.access_token);
+      ss.setItem('abans_exp', String(Date.now() + (Number(p.expires_in) || 3600) * 1000));
+    }
+    return p;
+  }
+
+  function signOut() {
+    var t = token;
+    ss.clear(); ls.removeItem('abans_email'); token = ''; user = null;
+    if (t) fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(t), { method: 'POST' }).catch(function () {});
+    $('menu').hidden = true;
+    signinScreen('Signed out.');
+  }
+
+  function signinScreen(msg, err) {
+    show('s-signin');
+    $('google').disabled = !CLIENT_ID;
+    var n = $('sg-note');
+    n.className = 'sg-note' + (err ? ' err' : '');
+    n.innerHTML = msg ? esc(msg) : (CLIENT_ID ? 'Use your <b>ableconsulting.in</b> account.' : 'Setup not finished: the app is not connected to Google yet.');
+  }
+
+  // ------------------------------------------------------------------ Google APIs
+
+  function api(url, opt) {
+    opt = opt || {};
+    var h = { Authorization: 'Bearer ' + token };
+    if (opt.range) h.Range = opt.range;
+    return fetch(url, { headers: h }).then(function (r) {
+      if (r.status === 401) {
+        ss.removeItem('abans_token');
+        // sign in again once (without a click); if Google still refuses, show the sign-in button instead of looping
+        if (Date.now() - Number(ss.getItem('abans_retry') || 0) > 120000) { ss.setItem('abans_retry', String(Date.now())); signIn(true); }
+        else signinScreen('Please sign in again.', true);
+        throw new Error('signin');
+      }
+      if (!r.ok && r.status !== 206) { var e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
+      return opt.text ? r.text() : r.json();
+    });
+  }
+  function drive(path) { return 'https://www.googleapis.com/drive/v3/' + path; }
+  function children(folder, folders) {
+    var q = "'" + folder + "' in parents and trashed=false and mimeType" + (folders ? '=' : '!=') + "'application/vnd.google-apps.folder'";
+    var out = [];
+    function page(tok) {
+      return api(drive('files?pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true&fields=nextPageToken,files(id,name,createdTime,modifiedTime,size)&q=' +
+        encodeURIComponent(q) + (tok ? '&pageToken=' + encodeURIComponent(tok) : ''))).then(function (r) {
+        out = out.concat(r.files || []);
+        return r.nextPageToken ? page(r.nextPageToken) : out;
+      });
+    }
+    return page('');
+  }
+  // .html files, one per name (an old copy not yet deleted: keep the newest upload)
+  function htmlFiles(list) {
+    var seen = {};
+    return list.filter(function (f) { return /\.html$/i.test(f.name); })
+      .sort(function (a, b) { return a.name.localeCompare(b.name) || (b.createdTime > a.createdTime ? 1 : -1); })
+      .filter(function (f) { if (seen[f.name]) return false; seen[f.name] = 1; return true; });
+  }
+  function content(id) {
+    if (!fileCache[id]) fileCache[id] = api(drive('files/' + id + '?alt=media&supportsAllDrives=true'), { text: true }).catch(function (e) { delete fileCache[id]; throw e; });
+    return fileCache[id];
+  }
+  // months a main dashboard file can show: its small "abans-meta" block near the top (remembered per file version)
+  function mainMonths(f) {
+    var key = 'abans_meta:' + f.id + ':' + f.modifiedTime, hit = ls.getItem(key);
+    if (hit) return Promise.resolve(JSON.parse(hit));
+    var parse = function (html) {
+      var m = /<script id="abans-meta" type="application\/json">([\s\S]*?)<\/script>/.exec(html);
+      if (!m) return null;
+      try { return JSON.parse(m[1]).months.map(function (x) { return x.tag; }); } catch (e) { return null; }
+    };
+    return api(drive('files/' + f.id + '?alt=media&supportsAllDrives=true'), { text: true, range: 'bytes=0-262143' }).then(function (head) {
+      return parse(head) || content(f.id).then(parse);
+    }).then(function (tags) {
+      if (!tags || !tags.length) { var t = /([A-Z][a-z]{2}-\d{2})\.html$/.exec(f.name); tags = t ? [t[1]] : []; }
+      try { ls.setItem(key, JSON.stringify(tags)); } catch (e) {}
+      return tags;
+    });
+  }
+
+  // ------------------------------------------------------------------ home
+
+  function note(text, err) { var n = $('note'); n.textContent = text || ''; n.className = 'note' + (err ? ' err' : ''); }
+
+  function loadUser() {
+    return api('https://openidconnect.googleapis.com/v1/userinfo').then(function (u) {
+      user = u;
+      var email = String(u.email || '').toLowerCase();
+      if (!/@ableconsulting\.in$/.test(email)) { ss.clear(); ls.removeItem('abans_email'); throw new Error('domain'); }
+      ls.setItem('abans_email', email);
+      return email;
+    });
+  }
+
+  function greet() {
+    var h = new Date().getHours(), first = String(user.given_name || user.name || user.email || '').split(/[\s@.]/)[0];
+    $('hello').textContent = (h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening') + (first ? ', ' + first.charAt(0).toUpperCase() + first.slice(1) : '');
+    var me = $('me');
+    me.textContent = (first || '?').charAt(0).toUpperCase();
+    if (user.picture) { var img = new Image(); img.alt = ''; img.referrerPolicy = 'no-referrer'; img.onload = function () { me.textContent = ''; me.appendChild(img); }; img.src = user.picture; }
+    $('menu-who').textContent = 'Signed in as ' + user.email;
+    if (WEB_URL) { $('m-web').href = WEB_URL; $('m-dev').href = WEB_URL + (WEB_URL.indexOf('?') < 0 ? '?' : '&') + 'dev=1'; } else { $('m-web').hidden = true; }
+    if (WEB_URL && window.crypto && crypto.subtle) {
+      crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(user.email).toLowerCase())).then(function (b) {
+        var hex = Array.prototype.map.call(new Uint8Array(b), function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+        $('m-dev').hidden = DEV_HASHES.indexOf(hex) < 0;
+      });
+    }
+  }
+
+  function loadIndex() {
+    var byTag = {}, newest = 0, visible = 0;
+    var get = function (tag) { return byTag[tag] || (byTag[tag] = { tag: tag, key: monthKey(tag), main: null, reports: [] }); };
+    var mainP = children(MAIN_ROOT, false).then(function (list) {
+      visible++;
+      var files = htmlFiles(list).sort(function (a, b) { return monthKey(b.name) - monthKey(a.name) || (b.createdTime > a.createdTime ? 1 : -1); });
+      files.forEach(function (f) { newest = Math.max(newest, Date.parse(f.createdTime) || 0); });
+      // each month opens in the newest file that has it
+      return files.reduce(function (p, f) {
+        return p.then(function () { return mainMonths(f).then(function (tags) { tags.forEach(function (t) { var x = get(t); if (!x.main) x.main = f; }); }); });
+      }, Promise.resolve());
+    }).catch(function (e) { if (e.message === 'signin') throw e; });
+    var otherP = children(OTHER_ROOT, true).then(function (folders) {
+      visible++;
+      return Promise.all(folders.filter(function (f) { return monthKey(f.name) >= 0; }).map(function (f) {
+        return children(f.id, false).then(function (list) { get(f.name).reports = htmlFiles(list); });
+      }));
+    }).catch(function (e) { if (e.message === 'signin') throw e; });
+    return Promise.all([mainP, otherP]).then(function () {
+      months = Object.keys(byTag).map(function (k) { return byTag[k]; }).filter(function (m) { return m.key >= 0; }).sort(function (a, b) { return b.key - a.key; });
+      return { visible: visible, newest: newest };
+    });
+  }
+
+  function renderHome(info) {
+    $('loading').hidden = true;
+    if (!info.visible) { note('The ABANS dashboards have not been shared with ' + user.email + '. Ask office@ableconsulting.in for access.', true); return; }
+    if (!months.length) { note('No dashboards yet.'); return; }
+    $('content').hidden = false;
+    var want = ss.getItem('abans_month');
+    selected = months.some(function (m) { return m.tag === want; }) ? want : months[0].tag;
+    var box = $('months');
+    box.innerHTML = months.map(function (m) { return '<button type="button" role="tab" data-m="' + esc(m.tag) + '">' + esc(m.tag) + '</button>'; }).join('');
+    box.onclick = function (e) { var b = e.target.closest('button'); if (b) { selected = b.getAttribute('data-m'); ss.setItem('abans_month', selected); renderMonth(); } };
+    renderMonth();
+    if (info.newest) note('Dashboards last refreshed ' + new Date(info.newest).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }) + ' (IST).');
+  }
+
+  function renderMonth() {
+    var m = months.filter(function (x) { return x.tag === selected; })[0];
+    Array.prototype.forEach.call($('months').children, function (b) {
+      var on = b.getAttribute('data-m') === selected; b.setAttribute('aria-selected', on ? 'true' : 'false');
+      if (on && b.scrollIntoView) b.scrollIntoView({ block: 'nearest', inline: 'center' });
+    });
+    $('mh').textContent = longMonth(selected);
+    var main = $('main');
+    main.hidden = !m.main;
+    if (m.main) {
+      $('main-sub').textContent = 'Payroll, MIS and summaries for ' + selected;
+      main.onclick = function (e) { e.preventDefault(); openFile(m.main, 'ABANS Payroll Dashboard · ' + selected, monthEnd(selected)); };
+    }
+    var reps = m.reports.slice().sort(function (a, b) { return rank(a.name) - rank(b.name) || a.name.localeCompare(b.name); });
+    $('rep-h').hidden = !reps.length;
+    var list = $('reports');
+    list.hidden = !reps.length;
+    list.innerHTML = reps.map(function (f, i) {
+      var name = f.name.replace(/\.html$/i, '').replace(/\s*-\s*[A-Z][a-z]{2}-\d{2}$/, '');
+      var ab = (name.match(/\(([^)]+)\)/) || [])[1] || name.replace(/[^A-Za-z ]/g, '').split(/\s+/).map(function (w) { return w.charAt(0); }).join('').slice(0, 3);
+      return '<button type="button" class="item" data-i="' + i + '"><span class="ic">' + esc(ab.replace(/^MIS-/, 'M')) + '</span><span class="tx">' + esc(name) + '</span><span class="go">›</span></button>';
+    }).join('');
+    list.onclick = function (e) { var b = e.target.closest('button'); if (b) { var f = reps[Number(b.getAttribute('data-i'))]; openFile(f, f.name.replace(/\.html$/i, ''), ''); } };
+    if (!m.main && !reps.length) { list.hidden = false; list.innerHTML = '<div class="empty">Nothing for this month yet.</div>'; }
+  }
+  function rank(name) { for (var i = 0; i < REPORT_ORDER.length; i++) if (name.indexOf(REPORT_ORDER[i] + ' - ') === 0) return i; return 99; }
+
+  // ------------------------------------------------------------------ a dashboard
+
+  function openFile(f, title, month) {
+    show('s-view');
+    $('v-title').textContent = title;
+    $('frame').hidden = true; $('v-loading').hidden = false;
+    $('v-msg').textContent = 'Opening' + (f.size ? ' (' + (Number(f.size) / 1048576).toFixed(1) + ' MB)' : '') + '…';
+    history.pushState({ v: 1 }, '', REDIRECT + '#view');
+    content(f.id).then(function (html) {
+      if ($('s-view').hidden) return;
+      if (month) html = html.replace(/<head>/i, '<head><script>window.ABANS_MONTH=' + JSON.stringify(month) + ';</script>');
+      var fr = $('frame');
+      fr.srcdoc = html;
+      fr.hidden = false; $('v-loading').hidden = true;
+    }).catch(function (e) {
+      if (e.message === 'signin') return;
+      $('v-msg').textContent = e.status === 404 ? 'This dashboard is not shared with you.' : 'Could not open this dashboard (' + e.message + ').';
+      $('v-loading').querySelector('.spin').hidden = true;
+    });
+  }
+  function closeView() { $('frame').srcdoc = ''; $('frame').hidden = true; $('v-loading').querySelector('.spin').hidden = false; show('s-home'); }
+
+  // ------------------------------------------------------------------ start
+
+  $('google').addEventListener('click', function () { signIn(false); });
+  $('me').addEventListener('click', function (e) { e.stopPropagation(); $('menu').hidden = !$('menu').hidden; });
+  document.addEventListener('click', function (e) { if (!$('menu').hidden && !$('menu').contains(e.target)) $('menu').hidden = true; });
+  $('m-out').addEventListener('click', signOut);
+  $('back').addEventListener('click', function () { history.back(); });
+  window.addEventListener('popstate', function () { if (!$('s-view').hidden) closeView(); });
+
+  function start() {
+    var back = takeRedirect();
+    if (back && back.error) {
+      ss.removeItem('abans_token');
+      if (back.error === 'state') return signinScreen('Sign-in did not finish. Please try again.', true);
+      if (back.error === 'access_denied') return signinScreen('Sign-in was cancelled.');
+      return signinScreen(); // e.g. silent sign-in needs the account chooser: just show the button
+    }
+    token = ss.getItem('abans_token') || '';
+    if (!token || Number(ss.getItem('abans_exp') || 0) < Date.now() + 60000) {
+      token = '';
+      // signed in before: go back through Google without a click (comes straight back when still signed in)
+      if (CLIENT_ID && ls.getItem('abans_email') && !back) return signIn(true);
+      return signinScreen();
+    }
+    show('s-home');
+    loadUser().then(function () { greet(); return loadIndex(); }).then(renderHome).catch(function (e) {
+      if (e.message === 'signin') return;
+      if (e.message === 'domain') return signinScreen('Please use your ableconsulting.in account.', true);
+      $('loading').hidden = true;
+      note('Could not load the dashboards (' + e.message + '). Pull down or reopen the app to try again.', true);
+    });
+  }
+  start();
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+})();

@@ -1,31 +1,40 @@
 # ABANS Payroll app
 
-The installable phone app for the ABANS payroll dashboards. It is one small launcher page published with GitHub Pages, with
-the ABANS icon: two buttons, **Dashboards** and **Developer console**, open the live dashboards page (Google Apps Script)
-in Chrome itself (on Android; a plain link elsewhere).
+The installable phone app for the ABANS payroll dashboards, published with GitHub Pages (`index.html`, `app.js`,
+`app.css`). It opens on a **Continue with Google** screen (ableconsulting.in accounts only), then shows the months and the
+dashboards, read straight from Drive with the signed-in person's own access, inside the app.
 
-- **No salary data here.** The page only links to the dashboards page; everything shown still needs the person's own Google
-  sign-in and Drive access. Nothing is cached on the phone (`sw.js` stores nothing).
-- **The dashboards link is not in the repository.** It comes from the secret `DASHBOARDS_URL` when the page is published
-  (`.github/workflows/pages.yml`).
-- The app opens the address in `DASHBOARDS_URL` exactly as given (only anything after `/exec` is dropped). Copy it from
-  Chrome while the dashboards page works there: a `/u/1/` in it makes Google use that phone's second account (e.g. the
-  work account when a personal one is first).
-- **Why a launcher, not a frame (20-12-26):** inside a frame Google's sign-in refuses to load ("www.google.com refused to
-  connect"), even with a third-party-cookie exception. The app's own browser panel, even through Google's account chooser,
-  showed "Sorry, unable to open the file at present" while the same address worked in a Chrome tab, so on Android the
-  buttons open Chrome itself (an `intent://` link).
+- **No salary data here.** The repository holds only the app. Dashboards are downloaded from Drive for whoever signs in,
+  shown in a sandboxed frame, and never stored on the phone (`sw.js` caches nothing; only the signed-in email and the
+  month list per file are remembered).
+- **Why its own sign-in (20-12-26):** Google's Apps Script dashboards page always uses the browser's main Google account.
+  On a phone whose Chrome uses a personal Gmail it shows "Sorry, unable to open the file at present" (it opened only in
+  Incognito), and it refuses to load inside a frame. Reading the files through the Drive API with the app's own Google
+  sign-in works whatever account the browser uses.
+- **What is not in the app yet:** the Audit tab and saving JV remarks (both need the Apps Script page). The menu's
+  **Open in browser** and **Developer console** links still open the Apps Script page (`DASHBOARDS_URL`).
+- **Who can use it:** only accounts in ableconsulting.in (the Google sign-in client is "Internal"). People outside the
+  company who were shared the dashboards keep using the dashboards page in a browser.
+- The dashboard folder IDs are in `app.js` (not secret: they open only for people they are shared with). The /exec address
+  and the client ID come in at publish time (`.github/workflows/pages.yml`).
 - The code, rules and history of the dashboards are in `ableconsulting/abans-payroll-code` (read its CLAUDE.md).
 
 ## One-time setup
 
-1. **Settings › Secrets and variables › Actions › New repository secret:** `DASHBOARDS_URL` = the live dashboards page
-   address (the same value as `DASHBOARDS_URL` in `abans-payroll-code`; ends in `/exec`).
-2. **Settings › Pages › Build and deployment › Source:** GitHub Actions.
-3. **Actions › Publish app › Run workflow.** The app's address is shown on the run and under Settings › Pages.
+1. **Settings › Secrets and variables › Actions › Secrets:** `DASHBOARDS_URL` = the live dashboards page address.
+2. **Google sign-in client** (as office@ableconsulting.in, at console.cloud.google.com):
+   1. Create a project, e.g. **ABANS App**.
+   2. **APIs & Services › Library › Google Drive API › Enable.**
+   3. **Google Auth Platform › Branding:** app name **ABANS Payroll**, support email office@; **Audience:** Internal.
+   4. **Data access › Add or remove scopes:** `.../auth/drive.readonly`, `openid`, `.../auth/userinfo.email`,
+      `.../auth/userinfo.profile`.
+   5. **Clients › Create client › Web application**, name **ABANS app**. Authorised JavaScript origin
+      `https://ableconsulting.github.io`; authorised redirect URI `https://ableconsulting.github.io/abans-app/`.
+   6. Copy the **Client ID** (ends in `.apps.googleusercontent.com`; not secret).
+3. **Settings › Secrets and variables › Actions › Variables:** `GOOGLE_CLIENT_ID` = that client ID.
+4. **Settings › Pages › Source:** GitHub Actions. Then **Actions › Publish app › Run workflow.**
 
 ## Install on a phone
 
-- **Android (Chrome):** open the app's address, sign in to Google with your work account if asked, then **⋮ › Install app**
-  (or the Install banner). It appears in the app drawer as **ABANS**.
+- **Android (Chrome):** open `https://ableconsulting.github.io/abans-app/`, then **⋮ › Install app**. It appears as **ABANS**.
 - **iPhone (Safari):** open the address, **Share › Add to Home Screen**.

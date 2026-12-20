@@ -27,6 +27,7 @@ jobs:
       - name: Build the page with the dashboards link
         env:
           DASHBOARDS_URL: ${{ secrets.DASHBOARDS_URL }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
         run: |
           set -eu
           # the general address works for every account the dashboards are shared with (also outside the company domain)
@@ -42,9 +43,18 @@ jobs:
           # shape of the address, to compare with the one that works in Chrome (not the whole ID)
           printf 'Using: %s\n' "$(printf '%s' "$url" | sed -E 's#(/s/[A-Za-z0-9_-]{6})[A-Za-z0-9_-]*([A-Za-z0-9_-]{4}/exec)$#\1…\2#')"
           mkdir _site
-          cp -r index.html manifest.webmanifest sw.js icons _site/
+          cp -r index.html app.js app.css manifest.webmanifest sw.js icons _site/
           sed -i "s#__DASHBOARDS_URL__#$url#" _site/index.html
           grep -q '__DASHBOARDS_URL__' _site/index.html && { echo "Placeholder left"; exit 1; } || true
+          # the Google sign-in client (variable GOOGLE_CLIENT_ID, not secret); without it the app says setup is not finished
+          cid=$(printf '%s' "${GOOGLE_CLIENT_ID:-}" | tr -d '[:space:]')
+          if [ -n "$cid" ]; then
+            printf '%s' "$cid" | grep -Eq '^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$' || { echo "GOOGLE_CLIENT_ID is not a Google client ID (…apps.googleusercontent.com)"; exit 1; }
+            sed -i "s#__GOOGLE_CLIENT_ID__#$cid#" _site/index.html
+            echo "Google sign-in: connected"
+          else
+            echo "Google sign-in: GOOGLE_CLIENT_ID not set yet, the app shows 'Setup not finished'"
+          fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
