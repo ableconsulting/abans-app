@@ -50,8 +50,9 @@
     var hint = ls.getItem('abans_email') || '';
     var q = {
       client_id: CLIENT_ID, redirect_uri: REDIRECT, response_type: 'token', scope: SCOPE,
-      include_granted_scopes: 'true', state: state, hd: DOMAIN
+      include_granted_scopes: 'true', state: state
     };
+    // no "hd": the company's Google organisation is registered under another domain; the email is checked after sign-in
     if (hint) q.login_hint = hint;
     q.prompt = silent ? 'none' : (hint ? '' : 'select_account');
     if (!q.prompt) delete q.prompt;
