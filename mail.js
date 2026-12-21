@@ -1,9 +1,9 @@
 // ABANS Payroll app – "Rajat's mail": the monthly source files, from mail to the test copy and on to live.
-// office@ableconsulting.in only (Rajat's mail reaches office@'s mailbox: Jenil's Gmail forwards it). Follows the runbook in
+// office@ and Jenil (the developers). Rajat mails Jenil; his Gmail forwards it to office@, so either mailbox has it. Follows the runbook in
 // ableconsulting/abans-payroll-code README, "Monthly source files from mail":
 //   0. staged files: keep, or move to superseded;
 //   1-3. new attachments from rajat.dhanki@ (only his mail counts), in time order; the approver picks where each goes; the app
-//        stages them in 0.Test/Incoming/<Mmm-yy>/ (as office@, so office@ owns every file);
+//        stages them in 0.Test/Incoming/<Mmm-yy>/ (a file created while Jenil is signed in is handed to office@ at once, so office@ owns every file);
 //   4. the month's manifest and pull request "<Mmm-yy> source files" (through the console project; no salary data);
 //   5. the approver refreshes the test copy and checks it;
 //   6. "Good to go": copy to the live month folder (an older live file of the same pay group goes to Archive first), record it,
@@ -60,13 +60,13 @@
       return list("'" + parent + "' in parents and mimeType='" + FOLDER + "' and name='" + name.replace(/'/g, "\\'") + "'").then(function (f) {
         if (f.length) return f[0].id;
         if (!create) return '';
-        return http('POST', D + 'files?supportsAllDrives=true&fields=id', { name: name, mimeType: FOLDER, parents: [parent] }).then(function (x) { return x.id; });
+        return http('POST', D + 'files?supportsAllDrives=true&fields=id', { name: name, mimeType: FOLDER, parents: [parent] }).then(own).then(function (x) { return x.id; });
       });
     }
     function move(id, from, to, name) {
       return http('PATCH', D + 'files/' + id + '?supportsAllDrives=true&addParents=' + to + '&removeParents=' + from + '&fields=id', name ? { name: name } : {});
     }
-    function copy(id, parent, name) { return http('POST', D + 'files/' + id + '/copy?supportsAllDrives=true&fields=id,name', { name: name, parents: [parent] }); }
+    function copy(id, parent, name) { return http('POST', D + 'files/' + id + '/copy?supportsAllDrives=true&fields=id,name', { name: name, parents: [parent] }).then(own); }
     function upload(parent, name, mime, bytes) {
       return fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=id,name', {
         method: 'POST', headers: { Authorization: 'Bearer ' + ctx.token(), 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mime || 'application/octet-stream' },
@@ -74,7 +74,17 @@
       }).then(function (r) {
         if (!r.ok) throw new Error('Drive upload: HTTP ' + r.status);
         return fetch(r.headers.get('Location'), { method: 'PUT', headers: { 'Content-Type': mime || 'application/octet-stream' }, body: bytes });
-      }).then(function (r) { if (!r.ok) throw new Error('Drive upload: HTTP ' + r.status); return r.json(); });
+      }).then(function (r) { if (!r.ok) throw new Error('Drive upload: HTTP ' + r.status); return r.json(); }).then(own);
+    }
+    // Everything under ABANS Project must stay owned by the account Refresh runs as. When someone else (Jenil) is signed in,
+    // each folder and file this screen creates is handed to that account straight away (same Workspace domain: immediate).
+    function own(x) {
+      var id = x && (x.id || x);
+      if (!id || !ctx.owner || ctx.me() === ctx.owner) return Promise.resolve(x);
+      return http('POST', D + 'files/' + id + '/permissions?transferOwnership=true&supportsAllDrives=true&sendNotificationEmail=false&fields=id',
+        { role: 'owner', type: 'user', emailAddress: ctx.owner }).then(function () { return x; }, function (e) {
+        throw new Error('Could not make ' + ctx.owner + ' the owner of a new file (' + e.message + '). Ask office@ to check the file in Drive.');
+      });
     }
     function b64bytes(s) { var b = atob(String(s).replace(/-/g, '+').replace(/_/g, '/')); var u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
 
@@ -147,7 +157,8 @@
             if (!ps.length) return;
             if (from(hs) !== SENDER) { others += ps.length; return; } // only Rajat's own mail counts (a forward by anyone else does not)
             ps.forEach(function (p) {
-              items.push({ mail: m.id, ms: Number(m.internalDate), received: ist(m.internalDate), subject: head(hs, 'subject'), name: p.filename, mime: p.mimeType, size: p.body.size, att: p.body.attachmentId });
+              var sent = Date.parse(head(hs, 'date')) || Number(m.internalDate); // Rajat's send time: the same in Jenil's mailbox and in the copy forwarded to office@
+              items.push({ mail: m.id, ms: sent, received: ist(sent), subject: head(hs, 'subject'), name: p.filename, mime: p.mimeType, size: p.body.size, att: p.body.attachmentId });
             });
           });
         });
@@ -208,8 +219,8 @@
       return Promise.all([loadStaged(), loadMail(), ctx.run('devSources', [])]).then(function (r) {
         S.staged = r[0]; S.others = r[1].others; S.sources = r[2] || {};
         var handled = {};
-        Object.keys(S.sources).forEach(function (k) { (S.sources[k].handled || []).forEach(function (a) { handled[a.mail + '|' + a.attachment] = 1; }); });
-        S.items = r[1].items.filter(function (x) { return !handled[x.mail + '|' + x.name]; });
+        Object.keys(S.sources).forEach(function (k) { (S.sources[k].handled || []).forEach(function (a) { handled[a.mail + '|' + a.attachment] = 1; if (a.received) handled[a.received + '|' + a.attachment] = 1; }); });
+        S.items = r[1].items.filter(function (x) { return !handled[x.mail + '|' + x.name] && !handled[x.received + '|' + x.name]; });
         S.items.forEach(function (it) { it.choice = suggest(it); it.month = monthIn(it.name) || mailMonth(it.ms); });
         busy(false); render();
       }).catch(fail);

@@ -199,7 +199,7 @@
         // the Refresh button: developers, once the console is set up (an older cached page may not have it)
         if ($('refresh')) $('refresh').hidden = !(dev && DEV_HASHES.indexOf(hex) >= 0);
         // Rajat's mail reaches office@'s mailbox, and the files it stages must be owned by office@: office@ only
-        if ($('m-mail')) $('m-mail').hidden = !(mail && String(user.email).toLowerCase() === MAIL_USER && DEV_HASHES.indexOf(hex) >= 0);
+        if ($('m-mail')) $('m-mail').hidden = !(mail && DEV_HASHES.indexOf(hex) >= 0);
       });
     }
   }
@@ -363,6 +363,7 @@
     esc: esc, $: $,
     token: function () { return token; },
     me: function () { return user ? String(user.email).toLowerCase() : ''; },
+    owner: MAIL_USER,
     run: function (fn, args) { return dev.run(fn, args); },
     refreshLive: function () { history.back(); setEnv('live'); setTimeout(function () { refreshNow('live'); }, 300); },
     needScope: function () { ss.setItem('abans_after', 'mail'); signIn(false, true, true); },
