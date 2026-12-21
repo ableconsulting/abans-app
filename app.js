@@ -279,11 +279,12 @@
   }
   function setEnv(e) { if (e === env) return; env = e; ss.setItem('abans_env', e); reload(); }
   // the Live / Test switch appears only for people the test copy's folder is shared with
+  // (an older cached page may not have the switch yet: then the app stays on live)
   function probeTest() {
-    api(drive('files/' + TEST_ROOTS.main + '?fields=id&supportsAllDrives=true')).then(function () { $('env').hidden = false; })
-      .catch(function () { $('env').hidden = true; if (env === 'test') setEnv('live'); });
+    api(drive('files/' + TEST_ROOTS.main + '?fields=id&supportsAllDrives=true')).then(function () { if ($('env')) $('env').hidden = false; else if (env === 'test') setEnv('live'); })
+      .catch(function () { if ($('env')) $('env').hidden = true; if (env === 'test') setEnv('live'); });
   }
-  $('env').addEventListener('click', function (e) { var b = e.target.closest('button[data-env]'); if (b) setEnv(b.getAttribute('data-env')); });
+  if ($('env')) $('env').addEventListener('click', function (e) { var b = e.target.closest('button[data-env]'); if (b) setEnv(b.getAttribute('data-env')); });
   env = ss.getItem('abans_env') === 'test' ? 'test' : 'live';
 
   // ------------------------------------------------------------------ a dashboard

@@ -46,6 +46,8 @@ jobs:
           mkdir _site
           cp -r index.html app.js dev.js app.css manifest.webmanifest sw.js icons _site/
           sed -i "s#__DASHBOARDS_URL__#$url#" _site/index.html
+          # a new version name on every publish, so a phone never mixes a cached page with newer scripts
+          sed -i "s#__BUILD__#${GITHUB_SHA:0:8}#g" _site/index.html
           grep -q '__DASHBOARDS_URL__' _site/index.html && { echo "Placeholder left"; exit 1; } || true
           # the Google sign-in client (variable GOOGLE_CLIENT_ID, not secret); without it the app says setup is not finished
           cid=$(printf '%s' "${GOOGLE_CLIENT_ID:-}" | tr -d '[:space:]')
