@@ -16,6 +16,9 @@
   var SCOPE = 'openid email profile https://www.googleapis.com/auth/drive.readonly';
   // the developer console (dev.js) also needs this one: its Apps Script project calls GitHub. Asked only when a developer opens it.
   var DEV_SCOPE = 'https://www.googleapis.com/auth/script.external_request';
+  // "Rajat's mail" (mail.js, office@ only) also reads Gmail and writes to Drive's staging and live folders. Asked only when opened.
+  var MAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/drive';
+  var MAIL_USER = 'office@ableconsulting.in';
   var CONSOLE_ID = /^AKfy[\w-]{20,}$/.test(CFG.consoleApi || '') ? CFG.consoleApi : '';
   // the live dashboard folders on Drive (not secret: they open only for people they are shared with)
   var MAIN_ROOT = '1vstwBbAg537afYtBD2AP8Qax6wxY7Zu-';   // ABANS Payroll Dashboard
@@ -42,7 +45,7 @@
   var token = '', user = null, months = [], selected = '', fileCache = {};
   var env = 'live', loadSeq = 0; // 'live' or 'test' (the test copy, for whoever its folders are shared with)
 
-  function show(id) { ['s-signin', 's-home', 's-dev', 's-view'].forEach(function (s) { $(s).hidden = s !== id; }); }
+  function show(id) { ['s-signin', 's-home', 's-dev', 's-mail', 's-view'].forEach(function (s) { $(s).hidden = s !== id; }); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
   function monthKey(s) { var m = /([A-Za-z]{3})-(\d{2})/.exec(s || ''); return m && MON[m[1]] !== undefined ? (2000 + Number(m[2])) * 12 + MON[m[1]] : -1; }
   function monthEnd(tag) {
@@ -57,13 +60,13 @@
 
   // ------------------------------------------------------------------ sign-in (Google OAuth, browser redirect)
 
-  function signIn(silent, dev) {
+  function signIn(silent, dev, mail) {
     if (!CLIENT_ID) { note('The app is not connected to Google yet (GOOGLE_CLIENT_ID is not set; see README).', true); return; }
     var state = Math.random().toString(36).slice(2) + Date.now().toString(36);
     ss.setItem('abans_state', state);
     var hint = ls.getItem('abans_email') || '';
     var q = {
-      client_id: CLIENT_ID, redirect_uri: REDIRECT, response_type: 'token', scope: SCOPE + (dev || hasDevScope() ? ' ' + DEV_SCOPE : ''),
+      client_id: CLIENT_ID, redirect_uri: REDIRECT, response_type: 'token', scope: SCOPE + (dev || mail || hasDevScope() ? ' ' + DEV_SCOPE : '') + (mail || hasMailScope() ? ' ' + MAIL_SCOPE : ''),
       include_granted_scopes: 'true', state: state
     };
     // who may sign in is decided by Google: the client is "External" in Testing, and only its listed test users get in
@@ -195,6 +198,8 @@
         $('m-dev').hidden = DEV_HASHES.indexOf(hex) < 0;
         // the Refresh button: developers, once the console is set up (an older cached page may not have it)
         if ($('refresh')) $('refresh').hidden = !(dev && DEV_HASHES.indexOf(hex) >= 0);
+        // Rajat's mail reaches office@'s mailbox, and the files it stages must be owned by office@: office@ only
+        if ($('m-mail')) $('m-mail').hidden = !(mail && String(user.email).toLowerCase() === MAIL_USER && DEV_HASHES.indexOf(hex) >= 0);
       });
     }
   }
@@ -346,6 +351,7 @@
   // ------------------------------------------------------------------ developer console (dev.js)
 
   function hasDevScope() { return (ss.getItem('abans_scope') || '').indexOf(DEV_SCOPE) >= 0; }
+  function hasMailScope() { var g = ss.getItem('abans_scope') || ''; return MAIL_SCOPE.split(' ').every(function (x) { return g.indexOf(x) >= 0; }); }
   var dev = CONSOLE_ID && window.ABANS_DEV ? window.ABANS_DEV({
     id: CONSOLE_ID, esc: esc, $: $,
     openEnv: function (e) { history.back(); setEnv(e); window.scrollTo(0, 0); }, // console Home: live / test copy inside the app
@@ -353,6 +359,22 @@
     needScope: function () { ss.setItem('abans_after', 'dev'); signIn(false, true); },
     signinAgain: function () { ss.removeItem('abans_token'); ss.setItem('abans_after', 'dev'); signIn(true); }
   }) : null;
+  var mail = dev && window.ABANS_MAIL ? window.ABANS_MAIL({
+    esc: esc, $: $,
+    token: function () { return token; },
+    me: function () { return user ? String(user.email).toLowerCase() : ''; },
+    run: function (fn, args) { return dev.run(fn, args); },
+    refreshLive: function () { history.back(); setEnv('live'); setTimeout(function () { refreshNow('live'); }, 300); },
+    needScope: function () { ss.setItem('abans_after', 'mail'); signIn(false, true, true); },
+    signinAgain: function () { ss.removeItem('abans_token'); ss.setItem('abans_after', 'mail'); signIn(true); }
+  }) : null;
+  function openMail() {
+    $('menu').hidden = true;
+    if (!hasMailScope() || !hasDevScope()) { ss.setItem('abans_after', 'mail'); return signIn(false, true, true); } // one-time Google permission
+    show('s-mail');
+    history.pushState({ m: 1 }, '', REDIRECT + '#mail');
+    mail.open();
+  }
   function openDev() {
     $('menu').hidden = true;
     if (!hasDevScope()) { ss.setItem('abans_after', 'dev'); return signIn(false, true); } // one-time Google permission for the console
@@ -371,8 +393,10 @@
   $('m-out').addEventListener('click', signOut);
   $('back').addEventListener('click', function () { history.back(); });
   $('d-back').addEventListener('click', function () { history.back(); });
+  if ($('mb-back')) $('mb-back').addEventListener('click', function () { history.back(); });
+  if ($('m-mail')) $('m-mail').addEventListener('click', function (e) { e.preventDefault(); if (mail) openMail(); });
   $('m-dev').addEventListener('click', function (e) { if (dev) { e.preventDefault(); openDev(); } });
-  window.addEventListener('popstate', function () { if (!$('s-view').hidden) closeView(); else if (!$('s-dev').hidden) show('s-home'); });
+  window.addEventListener('popstate', function () { if (!$('s-view').hidden) closeView(); else if (!$('s-dev').hidden || ($('s-mail') && !$('s-mail').hidden)) show('s-home'); });
 
   function start() {
     var back = takeRedirect();
@@ -392,7 +416,7 @@
     show('s-home');
     var after = ss.getItem('abans_after'); ss.removeItem('abans_after');
     loadUser().then(function () {
-      greet(); if (after === 'dev' && dev && hasDevScope()) openDev(); probeTest(); reload();
+      greet(); if (after === 'dev' && dev && hasDevScope()) openDev(); if (after === 'mail' && mail && hasMailScope()) openMail(); probeTest(); reload();
       // back from Google's permission screen for a Refresh: run it (live was already confirmed before leaving)
       var rm = /^refresh:(live|test)$/.exec(after || ''); if (rm && dev && hasDevScope()) refreshNow(rm[1], true);
     }).catch(function (e) {

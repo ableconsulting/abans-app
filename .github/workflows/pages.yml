@@ -44,7 +44,7 @@ jobs:
           # shape of the address, to compare with the one that works in Chrome (not the whole ID)
           printf 'Using: %s\n' "$(printf '%s' "$url" | sed -E 's#(/s/[A-Za-z0-9_-]{6})[A-Za-z0-9_-]*([A-Za-z0-9_-]{4}/exec)$#\1…\2#')"
           mkdir _site
-          cp -r index.html app.js dev.js app.css manifest.webmanifest sw.js icons _site/
+          cp -r index.html app.js dev.js mail.js app.css manifest.webmanifest sw.js icons _site/
           sed -i "s#__DASHBOARDS_URL__#$url#" _site/index.html
           # a new version name on every publish, so a phone never mixes a cached page with newer scripts
           sed -i "s#__BUILD__#${GITHUB_SHA:0:8}#g" _site/index.html

@@ -98,3 +98,11 @@ main{max-width:720px;margin:0 auto;padding:16px 16px max(28px,env(safe-area-inse
 .refresh button:disabled{opacity:.5}
 .is-test .refresh button{border-color:#b45309;color:#b45309}
 .r-st{font-size:13px;color:var(--mut);flex-basis:100%}.r-st.ok{color:#166534}.r-st.err{color:#b91c1c}
+
+/* Rajat's mail */
+.dev .att{border-top:1px solid var(--line);padding:11px 0}.dev .att:first-of-type{border-top:0}
+.dev .att b{display:block;font-size:14px;overflow-wrap:anywhere}.dev .att small{display:block;color:var(--mut);font-size:12px;margin-top:2px}
+.dev .att small.ok{color:#166534}.dev .att small.bad{color:#b91c1c}
+.dev .pick{display:flex;gap:8px;margin-top:6px}.dev .pick select{flex:1;min-width:0;height:40px;border:1px solid #d4d4d8;border-radius:10px;padding:0 8px;font:inherit;font-size:15px;background:#fff}
+.dev .pick input.mon{width:92px;flex:none;margin:0;height:40px}
+#ml-prog{margin:0 0 8px;font-size:13px;color:var(--mut)}

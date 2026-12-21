@@ -39,6 +39,7 @@
   <div id="menu" class="menu" role="menu" hidden>
     <div class="menu-who" id="menu-who"></div>
     <a id="m-dev" class="menu-item" role="menuitem" href="#" hidden>Developer console</a>
+    <a id="m-mail" class="menu-item" role="menuitem" href="#" hidden>Rajat's mail</a>
     <a id="m-web" class="menu-item" role="menuitem" target="_blank" rel="noopener">Open in browser</a>
     <button id="m-out" class="menu-item" role="menuitem" type="button">Sign out</button>
   </div>
@@ -74,7 +75,15 @@
   <main><div id="d-msg"></div><div id="d-out"></div></main>
 </section>
 
-<!-- 4. A dashboard -->
+<!-- 4. Rajat's mail (office@ only; see mail.js) -->
+<section id="s-mail" class="dev" hidden>
+  <header class="bar">
+    <button id="mb-back" class="back" type="button">‹ Back</button><b>Rajat's mail</b>
+  </header>
+  <main><div id="ml-msg"></div><p class="mut" id="ml-prog"></p><div id="ml-out"></div></main>
+</section>
+
+<!-- 5. A dashboard -->
 <section id="s-view" class="view" hidden>
   <header class="bar">
     <button id="back" class="back" type="button">‹ Back</button><b id="v-title"></b>
@@ -87,13 +96,14 @@
   // any error shows on the sign-in screen (never a blank page)
   window.addEventListener('error', function (e) {
     var n = document.getElementById('sg-note'); document.getElementById('s-signin').hidden = false;
-    ['s-home', 's-dev', 's-view'].forEach(function (id) { document.getElementById(id).hidden = true; });
+    ['s-home', 's-dev', 's-mail', 's-view'].forEach(function (id) { document.getElementById(id).hidden = true; });
     if (n) { n.className = 'sg-note err'; n.textContent = 'App error: ' + (e.message || 'unknown') + (e.lineno ? ' (line ' + e.lineno + ')' : ''); }
   });
   // Filled in when GitHub publishes this page (.github/workflows/pages.yml); never written into the repository.
   window.ABANS_APP = { clientId: '__GOOGLE_CLIENT_ID__', dashboardsUrl: '__DASHBOARDS_URL__', consoleApi: '__CONSOLE_DEPLOYMENT_ID__' };
 </script>
 <script src="dev.js?v=__BUILD__"></script>
+<script src="mail.js?v=__BUILD__"></script>
 <script src="app.js?v=__BUILD__"></script>
 </body>
 </html>
