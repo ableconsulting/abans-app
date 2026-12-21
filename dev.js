@@ -98,7 +98,7 @@
     function settings() {
       $('d-out').innerHTML = '<div class="card"><h3>GitHub</h3><p class="mut">Repository ' + esc(S.repo) + '. Signed in as ' + esc(S.email) + '.</p>' +
         (S.connected ? '<p><span class="b pass">connected</span></p><button class="btn o" id="gdis">Disconnect</button>' :
-          '<p class="mut">Paste a fine-grained GitHub token for this repository only (Contents, Pull requests, Issues and Actions: Read and write; Checks: Read-only). It is saved on Google, in the console project, and never comes back to the phone.</p>' +
+          '<p class="mut">Paste a fine-grained GitHub token for this repository only (Contents, Pull requests, Issues and Actions: Read and write). It is saved on Google, in the console project, and never comes back to the phone.</p>' +
           '<input type="password" id="gtok" autocomplete="off" placeholder="github_pat_…"><button class="btn" id="gcon">Connect</button>') + '</div>';
     }
     function tab(t) {
