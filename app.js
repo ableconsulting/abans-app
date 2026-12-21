@@ -20,6 +20,9 @@
   // the live dashboard folders on Drive (not secret: they open only for people they are shared with)
   var MAIN_ROOT = '1vstwBbAg537afYtBD2AP8Qax6wxY7Zu-';   // ABANS Payroll Dashboard
   var OTHER_ROOT = '1Lt6IJcfSx--qVyF6mzJNUQATId7ws4d2';  // Other Dashboards, one folder per month
+  // the TEST copy's folders (config/test.json in abans-payroll-code: mainDash, otherDash); shared with the developers only
+  var TEST_ROOTS = { main: '1uJZsKd_uzHtkCejvPxt9gioPIoElmUlH', other: '1-8O2kpnxStrwg45UsvxRGvTDRj39lbiC' };
+  var LIVE_ROOTS = { main: MAIN_ROOT, other: OTHER_ROOT };
   // SHA-256 of the two developer accounts (only shows the menu link; the console itself checks who you are)
   var DEV_HASHES = ['ad30439e05d57d4c568c2aa495998fc73cd910ddb11d0733c046f9c96c738ae7', 'b0bae52ed797656392f022552cefc664f25fb8fc1d8ec89a07b970aaad37e18f'];
   var REPORT_ORDER = ['Payroll JV Summary (MIS-01)', 'Grouped Payroll JV Summary (MIS-02)', 'Tax & Contributions Summary', 'Food Coupons', 'PF', 'ESIC', 'PT', 'Income Tax', 'Loan Deduction Summary', 'NPS'];
@@ -37,6 +40,7 @@
     return;
   }
   var token = '', user = null, months = [], selected = '', fileCache = {};
+  var env = 'live', loadSeq = 0; // 'live' or 'test' (the test copy, for whoever its folders are shared with)
 
   function show(id) { ['s-signin', 's-home', 's-dev', 's-view'].forEach(function (s) { $(s).hidden = s !== id; }); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
@@ -194,9 +198,9 @@
   }
 
   function loadIndex() {
-    var byTag = {}, newest = 0, visible = 0;
+    var R = env === 'test' ? TEST_ROOTS : LIVE_ROOTS, byTag = {}, newest = 0, visible = 0;
     var get = function (tag) { return byTag[tag] || (byTag[tag] = { tag: tag, key: monthKey(tag), main: null, reports: [] }); };
-    var mainP = children(MAIN_ROOT, false).then(function (list) {
+    var mainP = children(R.main, false).then(function (list) {
       visible++;
       var files = htmlFiles(list).sort(function (a, b) { return monthKey(b.name) - monthKey(a.name) || (b.createdTime > a.createdTime ? 1 : -1); });
       files.forEach(function (f) { newest = Math.max(newest, Date.parse(f.createdTime) || 0); });
@@ -205,7 +209,7 @@
         return p.then(function () { return mainMonths(f).then(function (tags) { tags.forEach(function (t) { var x = get(t); if (!x.main) x.main = f; }); }); });
       }, Promise.resolve());
     }).catch(function (e) { if (e.message === 'signin') throw e; });
-    var otherP = children(OTHER_ROOT, true).then(function (folders) {
+    var otherP = children(R.other, true).then(function (folders) {
       visible++;
       return Promise.all(folders.filter(function (f) { return monthKey(f.name) >= 0; }).map(function (f) {
         return children(f.id, false).then(function (list) { get(f.name).reports = htmlFiles(list); });
@@ -219,16 +223,17 @@
 
   function renderHome(info) {
     $('loading').hidden = true;
+    if (env === 'test' && !info.visible) { note('The test copy is not shared with ' + user.email + '.', true); return; }
     if (!info.visible) { note('The ABANS dashboards have not been shared with ' + user.email + '. Ask office@ableconsulting.in for access.', true); return; }
-    if (!months.length) { note('No dashboards yet.'); return; }
+    if (!months.length) { note(env === 'test' ? 'The test copy has no dashboards yet: press Refresh on the test link first.' : 'No dashboards yet.'); return; }
     $('content').hidden = false;
-    var want = ss.getItem('abans_month');
+    var want = ss.getItem('abans_month_' + env);
     selected = months.some(function (m) { return m.tag === want; }) ? want : months[0].tag;
     var box = $('months');
     box.innerHTML = months.map(function (m) { return '<button type="button" role="tab" data-m="' + esc(m.tag) + '">' + esc(m.tag) + '</button>'; }).join('');
-    box.onclick = function (e) { var b = e.target.closest('button'); if (b) { selected = b.getAttribute('data-m'); ss.setItem('abans_month', selected); renderMonth(); } };
+    box.onclick = function (e) { var b = e.target.closest('button'); if (b) { selected = b.getAttribute('data-m'); ss.setItem('abans_month_' + env, selected); renderMonth(); } };
     renderMonth();
-    if (info.newest) note('Dashboards last refreshed ' + new Date(info.newest).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }) + ' (IST).');
+    if (info.newest) note((env === 'test' ? 'Test copy last refreshed ' : 'Dashboards last refreshed ') + new Date(info.newest).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }) + ' (IST).');
   }
 
   function renderMonth() {
@@ -242,7 +247,7 @@
     main.hidden = !m.main;
     if (m.main) {
       $('main-sub').textContent = 'Payroll, MIS and summaries for ' + selected;
-      main.onclick = function (e) { e.preventDefault(); openFile(m.main, 'ABANS Payroll Dashboard · ' + selected, monthEnd(selected)); };
+      main.onclick = function (e) { e.preventDefault(); openFile(m.main, (env === 'test' ? 'TEST · ' : '') + 'ABANS Payroll Dashboard · ' + selected, monthEnd(selected)); };
     }
     var reps = m.reports.slice().sort(function (a, b) { return rank(a.name) - rank(b.name) || a.name.localeCompare(b.name); });
     $('rep-h').hidden = !reps.length;
@@ -253,10 +258,33 @@
       var ab = (name.match(/\(([^)]+)\)/) || [])[1] || name.replace(/[^A-Za-z ]/g, '').split(/\s+/).map(function (w) { return w.charAt(0); }).join('').slice(0, 3);
       return '<button type="button" class="item" data-i="' + i + '"><span class="ic">' + esc(ab.replace(/^MIS-/, 'M')) + '</span><span class="tx">' + esc(name) + '</span><span class="go">›</span></button>';
     }).join('');
-    list.onclick = function (e) { var b = e.target.closest('button'); if (b) { var f = reps[Number(b.getAttribute('data-i'))]; openFile(f, f.name.replace(/\.html$/i, ''), ''); } };
+    list.onclick = function (e) { var b = e.target.closest('button'); if (b) { var f = reps[Number(b.getAttribute('data-i'))]; openFile(f, (env === 'test' ? 'TEST · ' : '') + f.name.replace(/\.html$/i, ''), ''); } };
     if (!m.main && !reps.length) { list.hidden = false; list.innerHTML = '<div class="empty">Nothing for this month yet.</div>'; }
   }
   function rank(name) { for (var i = 0; i < REPORT_ORDER.length; i++) if (name.indexOf(REPORT_ORDER[i] + ' - ') === 0) return i; return 99; }
+
+  // ------------------------------------------------------------------ live / test copy
+
+  // loads the home screen for the current env (a newer load wins over an older one still running)
+  function reload() {
+    var seq = ++loadSeq;
+    document.body.classList.toggle('is-test', env === 'test');
+    $('content').hidden = true; $('loading').hidden = false; note('');
+    Array.prototype.forEach.call(document.querySelectorAll('#env button'), function (b) { b.setAttribute('aria-selected', String(b.getAttribute('data-env') === env)); });
+    return loadIndex().then(function (info) { if (seq === loadSeq) renderHome(info); }).catch(function (e) {
+      if (e.message === 'signin' || seq !== loadSeq) return;
+      $('loading').hidden = true;
+      note('Could not load the dashboards (' + e.message + '). Pull down or reopen the app to try again.', true);
+    });
+  }
+  function setEnv(e) { if (e === env) return; env = e; ss.setItem('abans_env', e); reload(); }
+  // the Live / Test switch appears only for people the test copy's folder is shared with
+  function probeTest() {
+    api(drive('files/' + TEST_ROOTS.main + '?fields=id&supportsAllDrives=true')).then(function () { $('env').hidden = false; })
+      .catch(function () { $('env').hidden = true; if (env === 'test') setEnv('live'); });
+  }
+  $('env').addEventListener('click', function (e) { var b = e.target.closest('button[data-env]'); if (b) setEnv(b.getAttribute('data-env')); });
+  env = ss.getItem('abans_env') === 'test' ? 'test' : 'live';
 
   // ------------------------------------------------------------------ a dashboard
 
@@ -283,6 +311,7 @@
   function hasDevScope() { return (ss.getItem('abans_scope') || '').indexOf(DEV_SCOPE) >= 0; }
   var dev = CONSOLE_ID && window.ABANS_DEV ? window.ABANS_DEV({
     id: CONSOLE_ID, esc: esc, $: $,
+    openEnv: function (e) { history.back(); setEnv(e); window.scrollTo(0, 0); }, // console Home: live / test copy inside the app
     token: function () { return token; },
     needScope: function () { ss.setItem('abans_after', 'dev'); signIn(false, true); },
     signinAgain: function () { ss.removeItem('abans_token'); ss.setItem('abans_after', 'dev'); signIn(true); }
@@ -325,7 +354,7 @@
     }
     show('s-home');
     var after = ss.getItem('abans_after'); ss.removeItem('abans_after');
-    loadUser().then(function () { greet(); if (after === 'dev' && dev && hasDevScope()) openDev(); return loadIndex(); }).then(renderHome).catch(function (e) {
+    loadUser().then(function () { greet(); if (after === 'dev' && dev && hasDevScope()) openDev(); probeTest(); reload(); }).catch(function (e) {
       if (e.message === 'signin') return;
       $('loading').hidden = true;
       note('Could not load the dashboards (' + e.message + '). Pull down or reopen the app to try again.', true);

@@ -79,3 +79,15 @@ main{max-width:720px;margin:0 auto;padding:16px 16px max(28px,env(safe-area-inse
 .dev pre.body{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:14px;margin:8px 0 0}
 .dev .cm{border-top:1px solid var(--line);padding:9px 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}.dev .cm small{display:block;color:var(--mut);font-size:12px}
 .dmsg{padding:10px 12px;border-radius:10px;margin:0 0 12px;font-size:13.5px}.dmsg.err{background:#fee2e2;color:#991b1b}.dmsg.ok{background:#dcfce7;color:#166534}
+
+/* live / test copy */
+.env{display:flex;gap:2px;background:var(--soft);border-radius:10px;padding:3px;margin:0 0 12px;width:max-content}
+.env button{border:0;background:none;border-radius:8px;height:32px;padding:0 14px;font-size:13.5px;font-weight:600;color:var(--ink2)}
+.env button[aria-selected=true]{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.env button[data-env=test][aria-selected=true]{background:#b45309;color:#fff}
+.test-banner{display:none}
+.is-test .test-banner{display:block;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;border-radius:10px;padding:8px 12px;font-size:13px;font-weight:600;margin:0 0 12px}
+.is-test .hero{background:#b45309}.is-test .hero .ic{color:#b45309}
+.is-test .months button[aria-selected=true]{background:#b45309;border-color:#b45309}
+.is-test #s-home .bar,.is-test #s-view .bar{background:#78350f}
+.dev .btn.test{background:#b45309;border-color:#b45309}

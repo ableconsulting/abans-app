@@ -46,12 +46,12 @@
     function home() {
       var h = '';
       if (!S.connected) h += '<div class="card"><h3>GitHub is not connected</h3><p class="mut">Open Settings to connect it. Until then only the links below work.</p></div>';
-      h += '<div class="card"><h3>Dashboards</h3><div class="acts">' +
-        (S.links.live ? '<a class="btn" target="_blank" rel="noopener" href="' + esc(S.links.live) + '">Live dashboards</a>' : '') +
-        (S.links.test ? '<a class="btn o" target="_blank" rel="noopener" href="' + esc(S.links.test) + '">Test copy</a>' : '') + '</div>';
+      // both open inside the app (read from Drive with this sign-in); the Apps Script pages only as a browser link
+      h += '<div class="card"><h3>Dashboards</h3><div class="acts"><button class="btn" data-env="live">Live dashboards</button><button class="btn test" data-env="test">Test copy</button></div>';
       h += S.testPr ? '<p class="mut">The test copy shows <b>#' + S.testPr.number + '</b> ' + esc(S.testPr.title) + ' (commit ' + esc(S.testPr.sha) + ', ' + when(S.testPr.at) + ').</p>' :
         (S.connected ? '<p class="mut">No pull request on the test copy yet.</p>' : '');
-      h += '<p class="mut">These open in the browser. The live dashboards are also on this app\'s home screen.</p></div>';
+      h += '<p class="mut">Both open here in the app. In a browser: ' + (S.links.live ? '<a href="' + esc(S.links.live) + '" target="_blank" rel="noopener">live page</a>' : '') +
+        (S.links.live && S.links.test ? ' · ' : '') + (S.links.test ? '<a href="' + esc(S.links.test) + '" target="_blank" rel="noopener">test page</a>' : '') + '.</p></div>';
       if (S.error) h += '<div class="dmsg err">' + esc(S.error) + '</div>';
       $('d-out').innerHTML = h;
     }
@@ -112,6 +112,7 @@
     $('d-out').onclick = function (e) {
       var t = e.target, r = t.closest('.row[data-n]');
       if (t.id === 'iback') { tab(TAB); return; }
+      if (t.getAttribute('data-env')) { ctx.openEnv(t.getAttribute('data-env')); return; }
       if (t.getAttribute('data-rerun')) { call('devRerun', [t.getAttribute('data-rerun')], function () { say('Re-run started.', 1); list(1); }); return; }
       if (t.id === 'rcheck') { call('devCheck', [], function () { say('Check started. It shows in the list in a minute.', 1); }); return; }
       if (t.id === 'inew') { call('devNewIssue', [$('it').value, $('ib').value], function (x) { say('Issue #' + x.number + ' opened.', 1); list(1); }); return; }

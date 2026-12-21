@@ -13,6 +13,9 @@ dashboards, read straight from Drive with the signed-in person's own access, ins
   sign-in works whatever account the browser uses.
 - **What is not in the app yet:** the Audit tab and saving JV remarks (both need the Apps Script page). The menu's
   **Open in browser** link opens the Apps Script page (`DASHBOARDS_URL`).
+- **Test copy** (Live / Test switch on the home screen, and the console's Home): the test copy's dashboards, read from its own
+  Drive folders (`TEST_ROOTS` in `app.js`, from `config/test.json` in abans-payroll-code), in an orange TEST look. The switch
+  appears only for people those folders are shared with.
 - **Developer console** (`dev.js`; avatar › Developer console, office@ and Jenil only): pull requests with their checks,
   **Merge and go live** (type the number to confirm), issues, comments, deploy runs, re-run, check. It calls the
   **ABANS Console API** Apps Script project (`apps-script/console` in abans-payroll-code) through the Apps Script API with
