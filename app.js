@@ -193,6 +193,8 @@
       crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(user.email).toLowerCase())).then(function (b) {
         var hex = Array.prototype.map.call(new Uint8Array(b), function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
         $('m-dev').hidden = DEV_HASHES.indexOf(hex) < 0;
+        // the Refresh button: developers, once the console is set up (an older cached page may not have it)
+        if ($('refresh')) $('refresh').hidden = !(dev && DEV_HASHES.indexOf(hex) >= 0);
       });
     }
   }
@@ -270,6 +272,7 @@
     var seq = ++loadSeq;
     document.body.classList.toggle('is-test', env === 'test');
     $('content').hidden = true; $('loading').hidden = false; note('');
+    if ($('r-what')) $('r-what').textContent = env === 'test' ? 'test copy' : 'live';
     Array.prototype.forEach.call(document.querySelectorAll('#env button'), function (b) { b.setAttribute('aria-selected', String(b.getAttribute('data-env') === env)); });
     return loadIndex().then(function (info) { if (seq === loadSeq) renderHome(info); }).catch(function (e) {
       if (e.message === 'signin' || seq !== loadSeq) return;
@@ -286,6 +289,39 @@
   }
   if ($('env')) $('env').addEventListener('click', function (e) { var b = e.target.closest('button[data-env]'); if (b) setEnv(b.getAttribute('data-env')); });
   env = ss.getItem('abans_env') === 'test' ? 'test' : 'live';
+
+  // ------------------------------------------------------------------ Refresh (developers; through the console project)
+
+  // runs the same Refresh as the Refresh page, on live or on the test copy, and shows how it ended
+  function refreshNow(target, asked) {
+    if (!dev || !$('refresh')) return;
+    var st = $('r-st'), go = $('r-go');
+    function say(t, cls) { st.textContent = t; st.className = 'r-st' + (cls ? ' ' + cls : ''); }
+    if (!asked && target === 'live' && !window.confirm('Refresh the LIVE dashboards?\n\nThis rebuilds the dashboards everyone sees from the files on Drive (about 2 minutes). Nothing is written if a check fails.')) return;
+    if (!hasDevScope()) { ss.setItem('abans_after', 'refresh:' + target); return signIn(false, true); }
+    var t0 = Date.now(), env0 = target;
+    go.disabled = true; say('Refreshing ' + (target === 'test' ? 'the test copy' : 'live') + '… about 2 minutes. Keep the app open.');
+    function done(r) {
+      go.disabled = false;
+      if (r.busy) return say('A refresh is already running' + (r.by ? ' (started by ' + r.by + ')' : '') + '. Try again in a few minutes.', 'err');
+      if (r.needMap) return say('New columns in the files need a JV group (' + r.columns + '). Open the Refresh page in a browser to choose them; nothing was changed.', 'err');
+      if (r.error) return say('Refresh failed: ' + r.error, 'err');
+      say('Refresh done: all checks passed · ' + r.written + ' files written · ' + r.seconds + ' s.', 'ok');
+      fileCache = {};
+      if (env === env0) reload().then(function () { say('Refresh done: all checks passed · ' + r.written + ' files written · ' + r.seconds + ' s.', 'ok'); });
+    }
+    function poll() {
+      if (Date.now() - t0 > 9 * 60000) { go.disabled = false; return say('No answer after 9 minutes. Open the Refresh page in a browser to see how it ended.', 'err'); }
+      setTimeout(function () {
+        dev.run('devRefreshState', [target]).then(function (r) {
+          if (r && !r.running && r.done && Date.parse(r.done) >= t0 - 5000) done(r); else poll();
+        }).catch(function (e) { if (e.message === 'signin') return; poll(); });
+      }, 10000);
+    }
+    dev.run('devRefresh', [target]).then(function (r) { if (r && r.running && !r.busy) poll(); else done(r || {}); })
+      .catch(function (e) { if (e.message === 'signin') return; if (/HTTP 5\d\d|timed? ?out|deadline/i.test(e.message)) return poll(); go.disabled = false; say('Refresh failed: ' + e.message, 'err'); });
+  }
+  if ($('r-go')) $('r-go').addEventListener('click', function () { refreshNow(env); });
 
   // ------------------------------------------------------------------ a dashboard
 
@@ -355,7 +391,11 @@
     }
     show('s-home');
     var after = ss.getItem('abans_after'); ss.removeItem('abans_after');
-    loadUser().then(function () { greet(); if (after === 'dev' && dev && hasDevScope()) openDev(); probeTest(); reload(); }).catch(function (e) {
+    loadUser().then(function () {
+      greet(); if (after === 'dev' && dev && hasDevScope()) openDev(); probeTest(); reload();
+      // back from Google's permission screen for a Refresh: run it (live was already confirmed before leaving)
+      var rm = /^refresh:(live|test)$/.exec(after || ''); if (rm && dev && hasDevScope()) refreshNow(rm[1], true);
+    }).catch(function (e) {
       if (e.message === 'signin') return;
       $('loading').hidden = true;
       note('Could not load the dashboards (' + e.message + '). Pull down or reopen the app to try again.', true);

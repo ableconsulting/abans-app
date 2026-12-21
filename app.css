@@ -91,3 +91,10 @@ main{max-width:720px;margin:0 auto;padding:16px 16px max(28px,env(safe-area-inse
 .is-test .months button[aria-selected=true]{background:#b45309;border-color:#b45309}
 .is-test #s-home .bar,.is-test #s-view .bar{background:#78350f}
 .dev .btn.test{background:#b45309;border-color:#b45309}
+
+/* Refresh (developers) */
+.refresh{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px}
+.refresh button{height:34px;padding:0 14px;border-radius:999px;border:1px solid var(--ink);background:#fff;color:var(--ink);font-size:13.5px;font-weight:600}
+.refresh button:disabled{opacity:.5}
+.is-test .refresh button{border-color:#b45309;color:#b45309}
+.r-st{font-size:13px;color:var(--mut);flex-basis:100%}.r-st.ok{color:#166534}.r-st.err{color:#b91c1c}
