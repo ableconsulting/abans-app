@@ -28,6 +28,7 @@ jobs:
         env:
           DASHBOARDS_URL: ${{ secrets.DASHBOARDS_URL }}
           GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID || secrets.GOOGLE_CLIENT_ID }}
+          CONSOLE_DEPLOYMENT_ID: ${{ vars.CONSOLE_DEPLOYMENT_ID || secrets.CONSOLE_DEPLOYMENT_ID }}
         run: |
           set -eu
           # the general address works for every account the dashboards are shared with (also outside the company domain)
@@ -43,7 +44,7 @@ jobs:
           # shape of the address, to compare with the one that works in Chrome (not the whole ID)
           printf 'Using: %s\n' "$(printf '%s' "$url" | sed -E 's#(/s/[A-Za-z0-9_-]{6})[A-Za-z0-9_-]*([A-Za-z0-9_-]{4}/exec)$#\1…\2#')"
           mkdir _site
-          cp -r index.html app.js app.css manifest.webmanifest sw.js icons _site/
+          cp -r index.html app.js dev.js app.css manifest.webmanifest sw.js icons _site/
           sed -i "s#__DASHBOARDS_URL__#$url#" _site/index.html
           grep -q '__DASHBOARDS_URL__' _site/index.html && { echo "Placeholder left"; exit 1; } || true
           # the Google sign-in client (variable GOOGLE_CLIENT_ID, not secret); without it the app says setup is not finished
@@ -54,6 +55,16 @@ jobs:
             echo "Google sign-in: connected"
           else
             echo "Google sign-in: GOOGLE_CLIENT_ID not set yet, the app shows 'Setup not finished'"
+          fi
+          # the developer console's Apps Script project (variable CONSOLE_DEPLOYMENT_ID, not secret); without it the
+          # Developer console menu link opens the console on the dashboards page instead
+          dep=$(printf '%s' "${CONSOLE_DEPLOYMENT_ID:-}" | tr -d '[:space:]')
+          if [ -n "$dep" ]; then
+            printf '%s' "$dep" | grep -Eq '^AKfy[A-Za-z0-9_-]{20,}$' || { echo "CONSOLE_DEPLOYMENT_ID is not an Apps Script deployment ID (starts with AKfy)"; exit 1; }
+            sed -i "s#__CONSOLE_DEPLOYMENT_ID__#$dep#" _site/index.html
+            echo "Developer console: in the app"
+          else
+            echo "Developer console: CONSOLE_DEPLOYMENT_ID not set yet, the menu link opens the dashboards page's console"
           fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

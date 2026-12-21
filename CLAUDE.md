@@ -9,3 +9,5 @@ there, not here.
 - The page must not cache anything on the phone, and dashboards stay in the sandboxed frame (no `allow-same-origin`), so
   their code can never reach the sign-in.
 - The Google client ID is a repository variable (`GOOGLE_CLIENT_ID`), not a secret.
+- The developer console (`dev.js`) never holds a GitHub token: it only calls the ABANS Console API project, which does.
+  `CONSOLE_DEPLOYMENT_ID` is a repository variable, not a secret.

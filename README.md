@@ -12,7 +12,13 @@ dashboards, read straight from Drive with the signed-in person's own access, ins
   Incognito), and it refuses to load inside a frame. Reading the files through the Drive API with the app's own Google
   sign-in works whatever account the browser uses.
 - **What is not in the app yet:** the Audit tab and saving JV remarks (both need the Apps Script page). The menu's
-  **Open in browser** and **Developer console** links still open the Apps Script page (`DASHBOARDS_URL`).
+  **Open in browser** link opens the Apps Script page (`DASHBOARDS_URL`).
+- **Developer console** (`dev.js`; avatar › Developer console, office@ and Jenil only): pull requests with their checks,
+  **Merge and go live** (type the number to confirm), issues, comments, deploy runs, re-run, check. It calls the
+  **ABANS Console API** Apps Script project (`apps-script/console` in abans-payroll-code) through the Apps Script API with
+  the person's own sign-in; that project checks who is calling and holds the GitHub token, which never reaches the phone.
+  The extra Google permission it needs (`script.external_request`) is asked only when a developer first opens it. Until the
+  variable `CONSOLE_DEPLOYMENT_ID` is set, the link opens the console on the dashboards page instead.
 - **Who can use it:** the Google sign-in client is **External** and stays in **Testing**: only the accounts listed under
   **Audience › Test users** (up to 100, company or Gmail) can sign in, and Google shows them an "unverified app" notice
   once. Don't press **Publish app**: that would open sign-in to every Google account and need Google's paid review for
@@ -36,6 +42,8 @@ dashboards, read straight from Drive with the signed-in person's own access, ins
    6. Copy the **Client ID** (ends in `.apps.googleusercontent.com`; not secret).
 3. **Settings › Secrets and variables › Actions › Variables:** `GOOGLE_CLIENT_ID` = that client ID.
 4. **Settings › Pages › Source:** GitHub Actions. Then **Actions › Publish app › Run workflow.**
+5. **Developer console:** follow abans-payroll-code DEPLOY.md, "Phone app developer console"; it ends with the variable
+   `CONSOLE_DEPLOYMENT_ID` here (not secret).
 
 ## Install on a phone
 

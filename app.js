@@ -14,6 +14,9 @@
   var CLIENT_ID = /^__/.test(CFG.clientId || '') ? '' : CFG.clientId;
   var WEB_URL = /^__/.test(CFG.dashboardsUrl || '') ? '' : CFG.dashboardsUrl;
   var SCOPE = 'openid email profile https://www.googleapis.com/auth/drive.readonly';
+  // the developer console (dev.js) also needs this one: its Apps Script project calls GitHub. Asked only when a developer opens it.
+  var DEV_SCOPE = 'https://www.googleapis.com/auth/script.external_request';
+  var CONSOLE_ID = /^AKfy[\w-]{20,}$/.test(CFG.consoleApi || '') ? CFG.consoleApi : '';
   // the live dashboard folders on Drive (not secret: they open only for people they are shared with)
   var MAIN_ROOT = '1vstwBbAg537afYtBD2AP8Qax6wxY7Zu-';   // ABANS Payroll Dashboard
   var OTHER_ROOT = '1Lt6IJcfSx--qVyF6mzJNUQATId7ws4d2';  // Other Dashboards, one folder per month
@@ -35,7 +38,7 @@
   }
   var token = '', user = null, months = [], selected = '', fileCache = {};
 
-  function show(id) { ['s-signin', 's-home', 's-view'].forEach(function (s) { $(s).hidden = s !== id; }); }
+  function show(id) { ['s-signin', 's-home', 's-dev', 's-view'].forEach(function (s) { $(s).hidden = s !== id; }); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
   function monthKey(s) { var m = /([A-Za-z]{3})-(\d{2})/.exec(s || ''); return m && MON[m[1]] !== undefined ? (2000 + Number(m[2])) * 12 + MON[m[1]] : -1; }
   function monthEnd(tag) {
@@ -50,18 +53,18 @@
 
   // ------------------------------------------------------------------ sign-in (Google OAuth, browser redirect)
 
-  function signIn(silent) {
+  function signIn(silent, dev) {
     if (!CLIENT_ID) { note('The app is not connected to Google yet (GOOGLE_CLIENT_ID is not set; see README).', true); return; }
     var state = Math.random().toString(36).slice(2) + Date.now().toString(36);
     ss.setItem('abans_state', state);
     var hint = ls.getItem('abans_email') || '';
     var q = {
-      client_id: CLIENT_ID, redirect_uri: REDIRECT, response_type: 'token', scope: SCOPE,
+      client_id: CLIENT_ID, redirect_uri: REDIRECT, response_type: 'token', scope: SCOPE + (dev || hasDevScope() ? ' ' + DEV_SCOPE : ''),
       include_granted_scopes: 'true', state: state
     };
     // who may sign in is decided by Google: the client is "External" in Testing, and only its listed test users get in
     if (hint) q.login_hint = hint;
-    q.prompt = silent ? 'none' : (hint ? '' : 'select_account');
+    q.prompt = silent ? 'none' : (hint ? '' : 'select_account'); // with a hint, Google asks only for what is new (e.g. the console's permission)
     if (!q.prompt) delete q.prompt;
     location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + Object.keys(q).map(function (k) { return k + '=' + encodeURIComponent(q[k]); }).join('&'));
   }
@@ -77,6 +80,7 @@
     if (p.access_token) {
       ss.setItem('abans_token', p.access_token);
       ss.setItem('abans_exp', String(Date.now() + (Number(p.expires_in) || 3600) * 1000));
+      ss.setItem('abans_scope', p.scope || '');
     }
     return p;
   }
@@ -178,8 +182,10 @@
     me.textContent = (first || '?').charAt(0).toUpperCase();
     if (user.picture) { var img = new Image(); img.alt = ''; img.referrerPolicy = 'no-referrer'; img.onload = function () { me.textContent = ''; me.appendChild(img); }; img.src = user.picture; }
     $('menu-who').textContent = 'Signed in as ' + user.email;
-    if (WEB_URL) { $('m-web').href = WEB_URL; $('m-dev').href = WEB_URL + (WEB_URL.indexOf('?') < 0 ? '?' : '&') + 'dev=1'; } else { $('m-web').hidden = true; }
-    if (WEB_URL && window.crypto && crypto.subtle) {
+    if (WEB_URL) $('m-web').href = WEB_URL; else $('m-web').hidden = true;
+    // the console inside the app once its Apps Script project is set up; until then the one on the dashboards page
+    if (!CONSOLE_ID && WEB_URL) { $('m-dev').href = WEB_URL + (WEB_URL.indexOf('?') < 0 ? '?' : '&') + 'dev=1'; $('m-dev').target = '_blank'; $('m-dev').rel = 'noopener'; }
+    if ((CONSOLE_ID || WEB_URL) && window.crypto && crypto.subtle) {
       crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(user.email).toLowerCase())).then(function (b) {
         var hex = Array.prototype.map.call(new Uint8Array(b), function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
         $('m-dev').hidden = DEV_HASHES.indexOf(hex) < 0;
@@ -272,6 +278,23 @@
       $('v-loading').querySelector('.spin').hidden = true;
     });
   }
+  // ------------------------------------------------------------------ developer console (dev.js)
+
+  function hasDevScope() { return (ss.getItem('abans_scope') || '').indexOf(DEV_SCOPE) >= 0; }
+  var dev = CONSOLE_ID && window.ABANS_DEV ? window.ABANS_DEV({
+    id: CONSOLE_ID, esc: esc, $: $,
+    token: function () { return token; },
+    needScope: function () { ss.setItem('abans_after', 'dev'); signIn(false, true); },
+    signinAgain: function () { ss.removeItem('abans_token'); ss.setItem('abans_after', 'dev'); signIn(true); }
+  }) : null;
+  function openDev() {
+    $('menu').hidden = true;
+    if (!hasDevScope()) { ss.setItem('abans_after', 'dev'); return signIn(false, true); } // one-time Google permission for the console
+    show('s-dev');
+    history.pushState({ d: 1 }, '', REDIRECT + '#dev');
+    dev.open();
+  }
+
   function closeView() { $('frame').srcdoc = ''; $('frame').hidden = true; $('v-loading').querySelector('.spin').hidden = false; show('s-home'); }
 
   // ------------------------------------------------------------------ start
@@ -281,7 +304,9 @@
   document.addEventListener('click', function (e) { if (!$('menu').hidden && !$('menu').contains(e.target)) $('menu').hidden = true; });
   $('m-out').addEventListener('click', signOut);
   $('back').addEventListener('click', function () { history.back(); });
-  window.addEventListener('popstate', function () { if (!$('s-view').hidden) closeView(); });
+  $('d-back').addEventListener('click', function () { history.back(); });
+  $('m-dev').addEventListener('click', function (e) { if (dev) { e.preventDefault(); openDev(); } });
+  window.addEventListener('popstate', function () { if (!$('s-view').hidden) closeView(); else if (!$('s-dev').hidden) show('s-home'); });
 
   function start() {
     var back = takeRedirect();
@@ -299,7 +324,8 @@
       return signinScreen();
     }
     show('s-home');
-    loadUser().then(function () { greet(); return loadIndex(); }).then(renderHome).catch(function (e) {
+    var after = ss.getItem('abans_after'); ss.removeItem('abans_after');
+    loadUser().then(function () { greet(); if (after === 'dev' && dev && hasDevScope()) openDev(); return loadIndex(); }).then(renderHome).catch(function (e) {
       if (e.message === 'signin') return;
       $('loading').hidden = true;
       note('Could not load the dashboards (' + e.message + '). Pull down or reopen the app to try again.', true);

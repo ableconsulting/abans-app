@@ -56,3 +56,26 @@ main{max-width:720px;margin:0 auto;padding:16px 16px max(28px,env(safe-area-inse
 .view{height:100dvh;display:flex;flex-direction:column}
 .view iframe{flex:1;width:100%;border:0;display:block;background:#fff}
 .view .loading{justify-content:center;flex:1}
+
+/* developer console */
+.dtabs{position:sticky;top:calc(max(10px,env(safe-area-inset-top)) + 42px);z-index:4;display:flex;gap:4px;overflow-x:auto;background:#fff;border-bottom:1px solid var(--line);padding:8px 12px;scrollbar-width:none}
+.dtabs::-webkit-scrollbar{display:none}
+.dtabs button{flex:none;height:34px;padding:0 13px;border-radius:999px;border:1px solid var(--line);background:#fff;font-size:13.5px;font-weight:500;color:var(--ink2)}
+.dtabs button[aria-selected=true]{background:var(--ink);border-color:var(--ink);color:#fff;font-weight:600}
+.dev .card{border:1px solid var(--line);border-radius:14px;padding:14px;margin:0 0 12px}
+.dev .card h3{margin:0 0 8px;font-size:15px}.dev .card h3.it{margin-top:8px}
+.dev .mut{color:var(--mut);font-size:13px;margin:6px 0}
+.dev .row{display:flex;align-items:center;gap:10px;width:100%;padding:11px 0;border:0;border-top:1px solid var(--line);background:none;text-align:left;color:var(--ink)}
+.dev .row:first-of-type{border-top:0}.dev .row .t{flex:1;min-width:0}.dev .row b{font-weight:600;font-size:14px;overflow-wrap:anywhere}.dev .row small{display:block;color:var(--mut);font-size:12px}
+.dev .b{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;font-size:11.5px;font-weight:600;white-space:nowrap;background:var(--soft);color:var(--ink2);flex:none}
+.dev .b.pass{background:#dcfce7;color:#166534}.dev .b.fail{background:#fee2e2;color:#991b1b}.dev .b.run{background:#fef3c7;color:#92400e}
+.dev .btn{display:inline-flex;align-items:center;justify-content:center;height:40px;padding:0 16px;border-radius:10px;border:1px solid var(--ink);background:var(--ink);color:#fff;font-weight:600;font-size:14px;text-decoration:none}
+.dev .btn.o{background:#fff;color:var(--ink)}.dev .btn.sm{height:30px;padding:0 10px;font-size:12.5px;flex:none}.dev .btn.danger{background:#b91c1c;border-color:#b91c1c}
+.dev .acts{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0}
+.dev input,.dev textarea{width:100%;border:1px solid #d4d4d8;border-radius:10px;padding:10px 12px;margin:4px 0 10px;font:inherit;font-size:16px}
+.dev textarea{min-height:96px;resize:vertical}
+.dev .link{border:0;background:none;padding:0;color:var(--mut);font-size:13px}
+.dev .golive{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
+.dev pre.body{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:14px;margin:8px 0 0}
+.dev .cm{border-top:1px solid var(--line);padding:9px 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}.dev .cm small{display:block;color:var(--mut);font-size:12px}
+.dmsg{padding:10px 12px;border-radius:10px;margin:0 0 12px;font-size:13.5px}.dmsg.err{background:#fee2e2;color:#991b1b}.dmsg.ok{background:#dcfce7;color:#166534}
