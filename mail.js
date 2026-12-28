@@ -28,7 +28,7 @@
       GROUPS.map(function (x) { return ['out:' + x.g, 'Output file · ' + x.g]; }),
       GROUPS.map(function (x) { return ['loan:' + x.g, 'Loan file · ' + x.g]; }),
       [['input', 'Input file (new)'], ['input-replace', 'Input file (replaces the staged one)'], ['support', 'Supporting documents'], ['ignore', 'Ignore']]);
-    var S = { staged: [], items: [], sources: {}, busy: false };
+    var S = { staged: [], items: [], sources: {}, busy: false, pick: {} };
 
     // ---------------------------------------------------------------- Google APIs
     function http(method, url, body, raw) {
@@ -51,7 +51,7 @@
     function list(q, fields) {
       var out = [];
       function page(tok) {
-        return http('GET', D + 'files?pageSize=200&supportsAllDrives=true&includeItemsFromAllDrives=true&fields=nextPageToken,files(' + (fields || 'id,name,mimeType,createdTime,parents') + ')&q=' +
+        return http('GET', D + 'files?pageSize=200&supportsAllDrives=true&includeItemsFromAllDrives=true&fields=nextPageToken,files(' + (fields || 'id,name,mimeType,createdTime,parents,size') + ')&q=' +
           encodeURIComponent(q + ' and trashed=false') + (tok ? '&pageToken=' + encodeURIComponent(tok) : '')).then(function (r) {
           out = out.concat(r.files || []); return r.nextPageToken ? page(r.nextPageToken) : out;
         });
@@ -256,12 +256,38 @@
     function prog(t) { $('ml-prog').textContent = t; }
     function fail(e) { busy(false); if (e && e.message === 'signin') return; say(String(e && e.message || e)); }
 
+    // A staged file is a duplicate when an earlier staged file in the same folder has the same name and the same size.
+    function dupOf(x) {
+      if (!x.f.size) return null;
+      for (var i = 0; i < S.staged.length; i++) { var y = S.staged[i];
+        if (y === x) return null;
+        if (y.parent === x.parent && y.f.name === x.f.name && y.f.size === x.f.size && y.f.createdTime <= x.f.createdTime) return y; }
+      return null;
+    }
+    function picked() { return S.staged.filter(function (x) { return S.pick[x.f.id]; }); }
+    function supersedeSelected() {
+      var xs = picked(); if (!xs.length) return;
+      if (!window.confirm('Move these ' + xs.length + ' file(s) to superseded? They are kept, not deleted.\n\n' + xs.map(function (x) { return x.where + '/' + x.f.name + ' (staged ' + ist(Date.parse(x.f.createdTime)) + ')'; }).join('\n'))) return;
+      busy(true, 'Checking Drive…');
+      var sups = {}, done = 0;
+      canMove(xs.map(function (x) { return x.f.id; })).then(function () {
+        return xs.reduce(function (q, x) { return q.then(function () {
+          prog('Moving ' + (done + 1) + ' of ' + xs.length + ': ' + x.f.name + '…');
+          return (sups[x.monthId] ? Promise.resolve(sups[x.monthId]) : folder(x.monthId, 'superseded', true).then(function (id) { sups[x.monthId] = id; return id; }))
+            .then(function (sup) { return move(x.f.id, x.parent, sup); }).then(function () { done++; delete S.pick[x.f.id]; });
+        }); }, Promise.resolve());
+      }).then(function () { busy(false); say('Moved ' + done + ' file(s) to superseded.', true); return load(true); })
+        .catch(function (e) { if (done) { say('Moved ' + done + ' of ' + xs.length + ' before an error: ' + String(e && e.message || e)); busy(false); return load(true); } fail(e); });
+    }
+
     function render() {
       var h = '';
       // step 0
       h += '<div class="card"><h3>1 · Already staged (test copy)</h3>' + (S.staged.length ? '<p class="mut">Everything in 0.Test/Incoming. Keep it, or move it to superseded (kept, not deleted).</p>' + S.staged.map(function (x, i) {
-        return '<div class="row"><span class="t"><b>' + esc(x.f.name) + '</b><small>' + esc(x.where) + ' · staged ' + esc(ist(Date.parse(x.f.createdTime))) + '</small></span><button class="btn o sm" data-sup="' + i + '">Supersede</button></div>';
-      }).join('') : '<p class="mut">Nothing staged.</p>') + '</div>';
+        return '<div class="row"><input type="checkbox" class="tick" data-pk="' + i + '"' + (S.pick[x.f.id] ? ' checked' : '') + ' aria-label="Select ' + esc(x.f.name) + '"><span class="t"><b>' + esc(x.f.name) + '</b><small>' + esc(x.where) + ' · staged ' + esc(ist(Date.parse(x.f.createdTime))) + (dupOf(x) ? ' · <span class="bad">duplicate of the copy staged ' + esc(ist(Date.parse(dupOf(x).f.createdTime))) + '</span>' : '') + '</small></span><button class="btn o sm" data-sup="' + i + '">Supersede</button></div>';
+      }).join('') + (function () { var n = picked().length, d = S.staged.filter(dupOf).length;
+        return '<div class="row">' + (d ? '<button class="btn o sm" id="m-dups">Tick the ' + d + ' duplicate' + (d > 1 ? 's' : '') + '</button>' : '') + (n ? '<button class="btn o sm" id="m-none">Clear ticks</button>' : '') +
+          '<button class="btn sm" id="m-supsel"' + (n ? '' : ' disabled') + '>Supersede selected (' + n + ')</button></div>'; })() : '<p class="mut">Nothing staged.</p>') + '</div>';
       // steps 1-3
       var fresh = S.items.filter(function (x) { return !x.done; }), DAY = 86400000;
       if (S.liveOk >= 0 && S.liveNewest > S.liveOk) h = '<div class="card warn"><b>Live is not refreshed.</b><p class="mut">A payroll file in the live folders (saved ' + esc(ist(S.liveNewest)) + ') is newer than the last live Refresh' + (S.liveOk ? ' (' + esc(ist(S.liveOk)) + ')' : '') + '. The live dashboards still show the old data.</p><button class="btn danger" id="m-refresh">Refresh live now</button></div>' + h;
@@ -440,10 +466,23 @@
             // supporting documents (a zip is unpacked)
             return folder(st.monthFolder, 'Supporting Documents', true).then(function (sd) {
               st.supportingDocuments = sd; e.decision = 'supporting documents (phone app)';
-              if (!/\.zip$/i.test(it.name)) return upload(sd, it.name, it.mime, bytes).then(function (f) { e.stagedId = f.id; entries.push(e); });
-              return unzip(bytes).then(function (files) {
-                e.decision += ', unpacked ' + files.length + ' file(s)';
-                return files.reduce(function (q, f) { return q.then(function () { prog('Saving ' + f.name + '…'); return upload(sd, f.name.split('/').join(' - '), '', f.data); }); }, Promise.resolve());
+              if (!/\.zip$/i.test(it.name)) return list("'" + sd + "' in parents and name='" + it.name.replace(/'/g, "\\'") + "'", 'id,name,size').then(function (same) {
+                var hit = same.filter(function (f) { return Number(f.size) === bytes.length; })[0];
+                if (hit) { e.stagedId = hit.id; e.decision += ', already in Supporting Documents (not saved again)'; entries.push(e); return; }
+                return upload(sd, it.name, it.mime, bytes).then(function (f) { e.stagedId = f.id; entries.push(e); });
+              });
+              // a document already in Supporting Documents (same name, same size) is not saved again (Dec-26 was unpacked twice)
+              return Promise.all([unzip(bytes), list("'" + sd + "' in parents", 'id,name,size')]).then(function (r) {
+                var files = r[0], have = {}, skipped = 0;
+                r[1].forEach(function (f) { have[f.name + '|' + f.size] = 1; });
+                return files.reduce(function (q, f) { return q.then(function () {
+                  var nm = f.name.split('/').join(' - ');
+                  if (have[nm + '|' + f.data.length]) { skipped++; return; }
+                  prog('Saving ' + f.name + '…');
+                  return upload(sd, nm, '', f.data).then(function () { have[nm + '|' + f.data.length] = 1; });
+                }); }, Promise.resolve()).then(function () {
+                  e.decision += ', unpacked ' + files.length + ' file(s)' + (skipped ? ', ' + skipped + ' already in Supporting Documents (not saved again)' : '');
+                });
               }).then(function () { entries.push(e); });
             });
           });
@@ -563,6 +602,7 @@
     // ---------------------------------------------------------------- events
     $('ml-out').addEventListener('change', function (e) {
       var t = e.target;
+      if (t.classList.contains('tick')) { var px = S.staged[Number(t.getAttribute('data-pk'))]; if (t.checked) S.pick[px.f.id] = 1; else delete S.pick[px.f.id]; render(); return; }
       if (t.tagName === 'SELECT') { S.items[Number(t.getAttribute('data-i'))].choice = t.value; render(); }
       if (t.classList.contains('mon')) { S.items[Number(t.getAttribute('data-m'))].month = t.value.trim(); render(); }
     });
@@ -574,6 +614,9 @@
         busy(true, 'Moving…');
         canMove([x.f.id]).then(function () { return folder(x.monthId, 'superseded', true); }).then(function (sup) { return move(x.f.id, x.parent, sup); }).then(function () { busy(false); say('Moved to superseded.', true); return load(true); }).catch(fail);
       }
+      if (t.id === 'm-dups') { S.staged.forEach(function (x) { if (dupOf(x)) S.pick[x.f.id] = 1; }); render(); }
+      if (t.id === 'm-none') { S.pick = {}; render(); }
+      if (t.id === 'm-supsel') supersedeSelected();
       if (t.id === 'm-stage') stage();
       if (t.id === 'm-done') markDone();
       if (t.id === 'm-showd') { (S.hiddenOnDrive || []).forEach(function (it) { it.fromDrive = true; S.items.push(it); }); S.items.sort(function (a, b) { return a.ms - b.ms; }); S.hiddenOnDrive = []; S.onDrive = 0; render(); }
