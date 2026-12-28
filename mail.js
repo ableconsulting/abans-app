@@ -5,6 +5,8 @@
 //   1-3. new attachments from rajat.dhanki@ (only his mail counts), in time order; the approver picks where each goes; the app
 //        stages them in 0.Test/Incoming/<Mmm-yy>/ (a file created while Jenil is signed in is handed to office@ at once, so office@ owns every file);
 //   4. the month's manifest and pull request "<Mmm-yy> source files" (through the console project; no salary data);
+//      an attachment already kept on Drive (same name and size, saved after the mail) is not asked again; old or unneeded ones
+//      can be "marked done" (candidates/done.json, pull request "Attachments marked done") without staging anything;
 //   5. the approver refreshes the test copy and checks it;
 //   6. "Good to go": copy to the live month folder (an older live file of the same pay group goes to Archive first), record it,
 //      merge once the checks pass, Refresh live, and move the staged month into superseded.
@@ -128,6 +130,33 @@
     }
 
     // ---------------------------------------------------------------- read: staged files, Rajat's mail, manifests
+    // Every file already kept on Drive: live month folders (all their subfolders), Archive and 0.Test/Incoming (with superseded).
+    // An attachment counts as handled when a file there has its original name (a staged "1. Default - " prefix removed),
+    // exactly its size, and was made after the mail was sent (so a corrected file re-sent under the same name still shows).
+    function walk(id, depth) {
+      return list("'" + id + "' in parents", 'id,name,mimeType,createdTime,size').then(function (fs) {
+        var files = fs.filter(function (f) { return f.mimeType !== FOLDER; });
+        if (depth <= 0) return files;
+        return Promise.all(fs.filter(function (f) { return f.mimeType === FOLDER; }).map(function (f) { return walk(f.id, depth - 1); }))
+          .then(function (more) { return files.concat.apply(files, more); });
+      });
+    }
+    function loadDrive() {
+      return kids(PROJECT).then(function (top) {
+        var roots = top.filter(function (f) { return f.mimeType === FOLDER && /^\d+\.[A-Z][a-z]{2}-\d{2}$/.test(f.name); }).map(function (f) { return f.id; }).concat([ARCHIVE, STAGING]);
+        return Promise.all(roots.map(function (r) { return walk(r, 3); }));
+      }).then(function (all) {
+        var by = {};
+        [].concat.apply([], all).forEach(function (f) {
+          var n = String(f.name).replace(/^\d\. (Default|AFSL IFSC|AGB IFSC)( Loan)? - /, '');
+          (by[n] = by[n] || []).push({ size: Number(f.size), made: Date.parse(f.createdTime) });
+        });
+        return by;
+      });
+    }
+    function onDrive(by, it) {
+      return (by[it.name] || []).some(function (f) { return f.size === Number(it.size) && f.made >= it.ms - 5 * 60000; });
+    }
     function loadStaged() {
       return kids(STAGING).then(function (months) {
         months = months.filter(function (f) { return f.mimeType === FOLDER && key(f.name) >= 0; });
@@ -182,6 +211,7 @@
       var fresh = S.items.filter(function (x) { return !x.done; });
       h += '<div class="card"><h3>2 · New from Rajat</h3>';
       if (S.others) h += '<p class="mut">' + S.others + ' attachment(s) in the same threads came from someone else: ignored (only ' + SENDER + ' counts).</p>';
+      if (S.onDrive) h += '<p class="mut">' + S.onDrive + ' attachment(s) already on Drive (same name and size, saved after the mail): not shown.</p>';
       h += fresh.length ? '<p class="mut">In time order. Pick where each goes; Stage puts them in the test copy\'s Incoming folder and updates the month\'s pull request.</p>' + fresh.map(function (it) {
         var i = S.items.indexOf(it), pb = problem(it, fresh), rep = replaces(it);
         return '<div class="att"><b>' + esc(it.name) + '</b><small>' + esc(it.received) + ' IST · ' + esc(it.subject) + ' · ' + Math.round(it.size / 1024) + ' KB</small>' +
@@ -189,16 +219,36 @@
           (it.choice && it.choice !== 'ignore' ? '<input type="text" class="mon" data-m="' + i + '" value="' + esc(it.month) + '" aria-label="Month">' : '') + '</div>' +
           (it.choice && it.choice !== 'ignore' && !pb ? '<small class="ok">→ ' + esc(target(it)) + (rep ? ' · replaces the staged ' + esc(rep) + ' (it moves to superseded)' : '') + '</small>' : '') +
           (pb && it.choice ? '<small class="bad">' + esc(pb) + '</small>' : '') + '</div>';
-      }).join('') + '<button class="btn" id="m-stage">Stage ' + fresh.length + ' attachment(s)</button>' : '<p class="mut">No new attachments from Rajat in the last 70 days.</p>';
+      }).join('') + '<button class="btn" id="m-stage">Stage ' + fresh.length + ' attachment(s)</button>' + doneButton(fresh) : '<p class="mut">No new attachments from Rajat in the last 70 days.</p>';
       h += '</div>';
       // steps 5-6
-      var open = Object.keys(S.sources).filter(function (k) { return S.sources[k].ref !== 'main'; }).sort();
+      var open = Object.keys(S.sources).filter(function (k) { return /^\d{4}-\d{2}$/.test(k) && S.sources[k].ref !== 'main'; }).sort();
       h += '<div class="card"><h3>3 · Test, then good to go</h3>' + (open.length ? open.map(function (k) {
         var x = S.sources[k];
         return '<div class="golive"><b>' + esc(x.month) + '</b><p class="mut">' + esc(x.status) + '</p><p class="mut">First: Test copy › Refresh test copy, and check the new month (Checks tabs say Match, no "Check" rows). Then:</p>' +
           '<input type="text" class="gconf" data-k="' + k + '" placeholder="Type ' + esc(x.month) + ' to confirm"><button class="btn danger" data-go="' + k + '">Good to go: copy to live</button></div>';
       }).join('') : '<p class="mut">No month waiting to go live.</p>') + '</div>';
       $('ml-out').innerHTML = h;
+    }
+    // attachments with no destination chosen, or set to Ignore: "Mark as done" records them as handled without staging
+    function rest(fresh) { return fresh.filter(function (x) { return !x.choice || x.choice === 'ignore'; }); }
+    function doneButton(fresh) {
+      var n = rest(fresh).length;
+      return n ? '<div class="mdone"><p class="mut">Old mail handled before the app, or attachments you do not need: Mark as done records each one with no destination, or set to Ignore, as handled. Nothing is copied, moved or deleted, and they are not shown again.</p>' +
+        '<button class="btn o" id="m-done">Mark ' + n + ' as done</button></div>' : '';
+    }
+    function markDone() {
+      var its = rest(S.items.filter(function (x) { return !x.done; }));
+      if (!its.length) return;
+      var last = its[its.length - 1];
+      if (!window.confirm('Mark ' + its.length + ' attachment(s) as done?\n\nThe newest is ' + last.name + ' (' + last.received + ' IST). They are recorded in the pull request "Attachments marked done" and not shown again. Nothing is staged, copied or deleted.')) return;
+      busy(true, 'Recording ' + its.length + ' attachment(s) as done…');
+      ctx.run('devMarkDone', [its.map(function (it) { return { mail: it.mail, received: it.received, attachment: it.name, decision: it.choice === 'ignore' ? 'ignored (phone app)' : 'marked done (phone app)' }; })]).then(function (r) {
+        its.forEach(function (x) { x.done = true; });
+        busy(false);
+        say('Marked ' + its.length + ' as done' + (r && r.pr ? ' (pull request #' + r.pr + ' "Attachments marked done": merge it in the console when convenient)' : '') + '.', true);
+        return load(true);
+      }).catch(fail);
     }
     function target(it) {
       var c = it.choice, M = 'Incoming/' + it.month;
@@ -216,11 +266,14 @@
 
     function load(keep) {
       if (!keep) say(''); busy(true, 'Reading staged files, Rajat\'s mail and the manifests…');
-      return Promise.all([loadStaged(), loadMail(), ctx.run('devSources', [])]).then(function (r) {
+      return Promise.all([loadStaged(), loadMail(), ctx.run('devSources', []), loadDrive()]).then(function (r) {
         S.staged = r[0]; S.others = r[1].others; S.sources = r[2] || {};
         var handled = {};
         Object.keys(S.sources).forEach(function (k) { (S.sources[k].handled || []).forEach(function (a) { handled[a.mail + '|' + a.attachment] = 1; if (a.received) handled[a.received + '|' + a.attachment] = 1; }); });
         S.items = r[1].items.filter(function (x) { return !handled[x.mail + '|' + x.name] && !handled[x.received + '|' + x.name]; });
+        var n0 = S.items.length;
+        S.items = S.items.filter(function (x) { return !onDrive(r[3], x); });
+        S.onDrive = n0 - S.items.length;
         S.items.forEach(function (it) { it.choice = suggest(it); it.month = monthIn(it.name) || mailMonth(it.ms); });
         busy(false); render();
       }).catch(fail);
@@ -252,9 +305,17 @@
       // ignored attachments are recorded with the month being staged (so they are not asked again), else with their own month
       var months = {}, main = '';
       fresh.forEach(function (it) { if (it.choice !== 'ignore') { (months[it.month] = months[it.month] || []).push(it); main = main || it.month; } });
-      fresh.forEach(function (it) { if (it.choice === 'ignore') { var m = main || it.month; (months[m] = months[m] || []).push(it); } });
+      // ignored attachments go with the month being staged; with nothing staged they go to the done list, so no month's
+      // pull request is opened just to record them
+      var ign = fresh.filter(function (it) { return it.choice === 'ignore'; });
+      if (main) { months[main] = months[main].concat(ign); ign = []; }
       busy(true, 'Staging…');
       var chain = Promise.resolve(), done = [];
+      if (ign.length) chain = chain.then(function () {
+        return ctx.run('devMarkDone', [ign.map(function (it) { return { mail: it.mail, received: it.received, attachment: it.name, decision: 'ignored (phone app)' }; })]).then(function (r) {
+          ign.forEach(function (x) { x.done = true; }); done.push(ign.length + ' ignored' + (r && r.pr ? ': pull request #' + r.pr : ''));
+        });
+      });
       Object.keys(months).forEach(function (M) {
         chain = chain.then(function () { return stageMonth(M, months[M]).then(function (r) { done.push(M + ': pull request #' + r.pr); }); });
       });
@@ -413,6 +474,7 @@
         folder(x.monthId, 'superseded', true).then(function (sup) { return move(x.f.id, x.parent, sup); }).then(function () { busy(false); say('Moved to superseded.', true); return load(true); }).catch(fail);
       }
       if (t.id === 'm-stage') stage();
+      if (t.id === 'm-done') markDone();
       if (t.getAttribute('data-go')) goLive(t.getAttribute('data-go'));
       if (t.id === 'm-refresh') ctx.refreshLive();
     });
