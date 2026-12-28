@@ -65,6 +65,7 @@ main{max-width:720px;margin:0 auto;padding:16px 16px max(28px,env(safe-area-inse
 .dev .card{border:1px solid var(--line);border-radius:14px;padding:14px;margin:0 0 12px}
 .dev .card h3{margin:0 0 8px;font-size:15px}.dev .card h3.it{margin-top:8px}
 .dev .mut{color:var(--mut);font-size:13px;margin:6px 0}
+.dev p.bad{color:#b91c1c;font-size:13px;margin:6px 0}.dev .card.warn{border-color:#f59e0b;background:#fffbeb}.dev .card.warn .btn{margin-top:6px}.dev .lnk{background:none;border:0;padding:0;color:inherit;text-decoration:underline;font-size:13px;cursor:pointer}
 .dev .row{display:flex;align-items:center;gap:10px;width:100%;padding:11px 0;border:0;border-top:1px solid var(--line);background:none;text-align:left;color:var(--ink)}
 .dev .row:first-of-type{border-top:0}.dev .row .t{flex:1;min-width:0}.dev .row b{font-weight:600;font-size:14px;overflow-wrap:anywhere}.dev .row small{display:block;color:var(--mut);font-size:12px}
 .dev .b{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;font-size:11.5px;font-weight:600;white-space:nowrap;background:var(--soft);color:var(--ink2);flex:none}

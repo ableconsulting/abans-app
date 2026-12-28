@@ -5,7 +5,8 @@
 //   1-3. new attachments from rajat.dhanki@ (only his mail counts), in time order; the approver picks where each goes; the app
 //        stages them in 0.Test/Incoming/<Mmm-yy>/ (a file created while Jenil is signed in is handed to office@ at once, so office@ owns every file);
 //   4. the month's manifest and pull request "<Mmm-yy> source files" (through the console project; no salary data);
-//      an attachment already kept on Drive (same name and size, saved after the mail) is not asked again; old or unneeded ones
+//      an attachment already kept on Drive (same name and size, saved after the mail; one file per attachment) is not asked
+//      again ("Show them" lists them); old or unneeded ones
 //      can be "marked done" (candidates/done.json, pull request "Attachments marked done") without staging anything;
 //   5. the approver refreshes the test copy and checks it;
 //   6. "Good to go": copy to the live month folder (an older live file of the same pay group goes to Archive first), record it,
@@ -65,6 +66,14 @@
         return http('POST', D + 'files?supportsAllDrives=true&fields=id', { name: name, mimeType: FOLDER, parents: [parent] }).then(own).then(function (x) { return x.id; });
       });
     }
+    // Can the signed-in person move these files? (Signed in as Jenil, a file owned by office@ may refuse.) Checked before
+    // anything is changed, so a refused move never leaves a step half done.
+    function canMove(ids) {
+      return Promise.all(ids.map(function (id) { return http('GET', D + 'files/' + id + '?supportsAllDrives=true&fields=id,name,capabilities(canMoveItemWithinDrive)'); })).then(function (fs) {
+        var no = fs.filter(function (f) { return f.capabilities && f.capabilities.canMoveItemWithinDrive === false; });
+        if (no.length) throw new Error('Google Drive does not let ' + ctx.me() + ' move ' + no.map(function (f) { return f.name; }).join(', ') + '. Nothing was changed. Sign in as ' + ctx.owner + ', or ask the owner of the file for access.');
+      });
+    }
     function move(id, from, to, name) {
       return http('PATCH', D + 'files/' + id + '?supportsAllDrives=true&addParents=' + to + '&removeParents=' + from + '&fields=id', name ? { name: name } : {});
     }
@@ -105,6 +114,7 @@
     function group(name) { var n = String(name).toLowerCase(); return GROUPS.filter(function (x) { return n.indexOf(x.k) >= 0; }); }
     function suggest(a) {
       var n = a.name.toLowerCase(), gs = group(n), ext = (/\.[a-z0-9]+$/.exec(n) || [''])[0];
+      if (a.unverified) return 'ignore';
       if (/ctc/.test(n)) return 'ignore';
       if (/^image\//.test(a.mime) || /\.(png|jpe?g|gif)$/.test(n)) return 'ignore';
       if (/loan emi/.test(n) && gs.length === 1) return 'loan:' + gs[0].g;
@@ -119,7 +129,12 @@
       var c = it.choice;
       if (!c) return 'Choose where it goes.';
       if (c === 'ignore') return '';
+      if (it.unverified) return 'Google could not confirm that Rajat sent this mail: leave it on Ignore and ask him to send it again.';
       if (key(it.month) < 0) return 'Month must look like Nov-26.';
+      if (c === 'input-replace') {
+        var r = replacedInputs(it);
+        if (r.length !== 1) return (r.length ? 'More than one' : 'No') + ' staged input file in ' + it.month + ' matches its pay group: press Supersede on the old one above, then choose Input file (new).';
+      }
       if (/^(out|loan):/.test(c)) {
         if (!/\.xls[xm]$/i.test(it.name)) return 'Only .xlsx / .xlsm can be read: ask Rajat for .xlsx.';
         if (monthIn(it.name) !== it.month) return 'The file name must carry ' + it.month + ' (Refresh reads the month from it): ask Rajat to resend it named with the month.';
@@ -144,18 +159,30 @@
     function loadDrive() {
       return kids(PROJECT).then(function (top) {
         var roots = top.filter(function (f) { return f.mimeType === FOLDER && /^\d+\.[A-Z][a-z]{2}-\d{2}$/.test(f.name); }).map(function (f) { return f.id; }).concat([ARCHIVE, STAGING]);
-        return Promise.all(roots.map(function (r) { return walk(r, 3); }));
+        return Promise.all(roots.map(function (r) { return walk(r, 3); })).then(function (all) { all.liveCount = roots.length - 2; return all; });
       }).then(function (all) {
-        var by = {};
-        [].concat.apply([], all).forEach(function (f) {
-          var n = String(f.name).replace(/^\d\. (Default|AFSL IFSC|AGB IFSC)( Loan)? - /, '');
-          (by[n] = by[n] || []).push({ size: Number(f.size), made: Date.parse(f.createdTime) });
+        var by = {}, liveNewest = 0;
+        all.forEach(function (files, i) {
+          files.forEach(function (f) {
+            var n = String(f.name).replace(/^\d\. (Default|AFSL IFSC|AGB IFSC)( Loan)? - /, ''), made = Date.parse(f.createdTime);
+            (by[n] = by[n] || []).push({ size: Number(f.size), made: made });
+            if (i < all.liveCount && /\.(xlsx|xlsm|xls|csv)$/i.test(f.name) && made > liveNewest) liveNewest = made; // a payroll file in a live month folder
+          });
         });
-        return by;
+        return { by: by, liveNewest: liveNewest };
       });
     }
-    function onDrive(by, it) {
-      return (by[it.name] || []).some(function (f) { return f.size === Number(it.size) && f.made >= it.ms - 5 * 60000; });
+    // Which attachments Drive already has. One Drive file accounts for one attachment only: the newest attachment takes the
+    // earliest file saved after it, so of two different files sent under the same name and size, one still shows.
+    function splitOnDrive(items, by) {
+      var used = [], hidden = [], shown = [];
+      items.slice().sort(function (a, b) { return b.ms - a.ms; }).forEach(function (it) {
+        var best = null;
+        (by[it.name] || []).forEach(function (f) { if (used.indexOf(f) < 0 && f.size === Number(it.size) && f.made >= it.ms - 5 * 60000 && (!best || f.made < best.made)) best = f; });
+        if (best) { used.push(best); hidden.push(it); } else shown.push(it);
+      });
+      var byMs = function (a, b) { return a.ms - b.ms; };
+      return { shown: shown.sort(byMs), hidden: hidden.sort(byMs) };
     }
     function loadStaged() {
       return kids(STAGING).then(function (months) {
@@ -174,25 +201,53 @@
     function from(hs) { var f = (hs || []).filter(function (h) { return /^from$/i.test(h.name); })[0]; var m = /<([^>]+)>/.exec(f ? f.value : ''); return String(m ? m[1] : f ? f.value : '').trim().toLowerCase(); }
     function head(hs, n) { var f = (hs || []).filter(function (h) { return h.name.toLowerCase() === n; })[0]; return f ? f.value : ''; }
     function parts(p, out) { out = out || []; if (p.filename && p.body && p.body.attachmentId) out.push(p); (p.parts || []).forEach(function (q) { parts(q, out); }); return out; }
-    function loadMail() {
-      // every thread with mail from Rajat in the last 70 days, each read in full (a later reply in an older thread counts too)
-      return http('GET', G + 'threads?maxResults=50&q=' + encodeURIComponent('from:' + SENDER + ' newer_than:70d')).then(function (r) {
-        return Promise.all((r.threads || []).map(function (t) { return http('GET', G + 'threads/' + t.id + '?format=full'); }));
+    // Google's own sender check of a mail that came from outside (Authentication-Results). A mail inside the company may
+    // carry none: that is fine. A mail whose check failed (DMARC fail, or neither SPF nor DKIM passed) is not trusted.
+    function verified(hs) {
+      return (hs || []).filter(function (h) { return h.name.toLowerCase() === 'authentication-results'; }).every(function (h) {
+        var v = String(h.value).toLowerCase();
+        return !/dmarc=fail/.test(v) && (/dkim=pass/.test(v) || /spf=pass/.test(v));
+      });
+    }
+    function loadMail(since) {
+      // every thread with mail from Rajat since the given time, all pages, each read in full (a later reply in an older thread counts too)
+      var q = encodeURIComponent('from:' + SENDER + ' after:' + Math.floor(since / 1000)), ids = [];
+      function page(tok) {
+        return http('GET', G + 'threads?maxResults=100&q=' + q + (tok ? '&pageToken=' + encodeURIComponent(tok) : '')).then(function (r) {
+          (r.threads || []).forEach(function (t) { ids.push(t.id); });
+          return r.nextPageToken && ids.length < 1000 ? page(r.nextPageToken) : null;
+        });
+      }
+      return page('').then(function () {
+        return Promise.all(ids.map(function (id) { return http('GET', G + 'threads/' + id + '?format=full'); }));
       }).then(function (threads) {
-        var items = [], others = 0;
+        var items = [], others = 0, last = 0;
         threads.forEach(function (t) {
           (t.messages || []).forEach(function (m) {
             var hs = m.payload && m.payload.headers, ps = parts(m.payload || {});
+            var sent = Date.parse(head(hs, 'date')) || Number(m.internalDate); // Rajat's send time: the same in Jenil's mailbox and in the copy forwarded to office@
+            if (from(hs) === SENDER && sent > last) last = sent;
             if (!ps.length) return;
             if (from(hs) !== SENDER) { others += ps.length; return; } // only Rajat's own mail counts (a forward by anyone else does not)
+            var ok = verified(hs);
             ps.forEach(function (p) {
-              var sent = Date.parse(head(hs, 'date')) || Number(m.internalDate); // Rajat's send time: the same in Jenil's mailbox and in the copy forwarded to office@
-              items.push({ mail: m.id, ms: sent, received: ist(sent), subject: head(hs, 'subject'), name: p.filename, mime: p.mimeType, size: p.body.size, att: p.body.attachmentId });
+              items.push({ mail: m.id, ms: sent, received: ist(sent), subject: head(hs, 'subject'), name: p.filename, mime: p.mimeType, size: p.body.size, att: p.body.attachmentId, unverified: !ok });
             });
           });
         });
-        return { items: items.sort(function (a, b) { return a.ms - b.ms; }), others: others };
+        return { items: items.sort(function (a, b) { return a.ms - b.ms; }), others: others, last: last, threads: ids.length };
       });
+    }
+    // When the newest live month went live, from the manifests' status ("LIVE 04-12-26 …" or "live (good to go 28-11-26 IST)")
+    function lastLive(sources) {
+      var best = 0, tag = '';
+      Object.keys(sources).forEach(function (k) {
+        var st = String(sources[k].status || ''), m = /live[^0-9]*?(\d{2})-(\d{2})-(\d{2})/i.exec(st);
+        if (!/^\d{4}-\d{2}$/.test(k) || !m) return;
+        var ms = Date.UTC(2000 + Number(m[3]), Number(m[2]) - 1, Number(m[1])) - 330 * 60000;
+        if (ms > best) { best = ms; tag = sources[k].month || k; }
+      });
+      return { ms: best, month: tag };
     }
 
     // ---------------------------------------------------------------- screen
@@ -208,24 +263,31 @@
         return '<div class="row"><span class="t"><b>' + esc(x.f.name) + '</b><small>' + esc(x.where) + ' · staged ' + esc(ist(Date.parse(x.f.createdTime))) + '</small></span><button class="btn o sm" data-sup="' + i + '">Supersede</button></div>';
       }).join('') : '<p class="mut">Nothing staged.</p>') + '</div>';
       // steps 1-3
-      var fresh = S.items.filter(function (x) { return !x.done; });
+      var fresh = S.items.filter(function (x) { return !x.done; }), DAY = 86400000;
+      if (S.liveOk >= 0 && S.liveNewest > S.liveOk) h = '<div class="card warn"><b>Live is not refreshed.</b><p class="mut">A payroll file in the live folders (saved ' + esc(ist(S.liveNewest)) + ') is newer than the last live Refresh' + (S.liveOk ? ' (' + esc(ist(S.liveOk)) + ')' : '') + '. The live dashboards still show the old data.</p><button class="btn danger" id="m-refresh">Refresh live now</button></div>' + h;
       h += '<div class="card"><h3>2 · New from Rajat</h3>';
+      h += '<p class="mut">Mail read since ' + esc(ist(S.since).slice(0, 10)) + (S.live.ms ? ' (30 days before ' + esc(S.live.month) + ' went live, at least 70 days)' : '') + '. Last mail from Rajat: ' + (S.lastMail ? esc(ist(S.lastMail)) + ' IST' : 'none') + '.</p>';
+      if (!S.live.ms) h += '<p class="bad">No month is recorded as live, so only the last 70 days are read.</p>';
+      if (!S.lastMail || Date.now() - S.lastMail > 35 * DAY) h += '<p class="bad">No mail from Rajat for ' + (S.lastMail ? Math.floor((Date.now() - S.lastMail) / DAY) + ' days' : 'the whole period') + '. If he has sent files, check the forwarding filter in Jenil\'s Gmail.</p>';
       if (S.others) h += '<p class="mut">' + S.others + ' attachment(s) in the same threads came from someone else: ignored (only ' + SENDER + ' counts).</p>';
-      if (S.onDrive) h += '<p class="mut">' + S.onDrive + ' attachment(s) already on Drive (same name and size, saved after the mail): not shown.</p>';
+      if (S.onDrive) h += '<p class="mut">' + S.onDrive + ' attachment(s) already on Drive (same name and size, saved after the mail): not shown. <button class="lnk" id="m-showd">Show them</button></p>';
       h += fresh.length ? '<p class="mut">In time order. Pick where each goes; Stage puts them in the test copy\'s Incoming folder and updates the month\'s pull request.</p>' + fresh.map(function (it) {
         var i = S.items.indexOf(it), pb = problem(it, fresh), rep = replaces(it);
-        return '<div class="att"><b>' + esc(it.name) + '</b><small>' + esc(it.received) + ' IST · ' + esc(it.subject) + ' · ' + Math.round(it.size / 1024) + ' KB</small>' +
+        return '<div class="att"><b>' + esc(it.name) + '</b><small>' + esc(it.received) + ' IST · ' + esc(it.subject) + ' · ' + Math.round(it.size / 1024) + ' KB' + (it.fromDrive ? ' · was hidden: Drive has a file of this name and size' : '') + '</small>' +
+          (it.unverified ? '<small class="bad">Google could not confirm that Rajat sent this mail (sender check failed). Do not use it: ask him to send it again.</small>' : '') +
           '<div class="pick"><select data-i="' + i + '">' + CHOICES.map(function (c) { return '<option value="' + c[0] + '"' + (c[0] === it.choice ? ' selected' : '') + '>' + esc(c[1]) + '</option>'; }).join('') + '</select>' +
           (it.choice && it.choice !== 'ignore' ? '<input type="text" class="mon" data-m="' + i + '" value="' + esc(it.month) + '" aria-label="Month">' : '') + '</div>' +
           (it.choice && it.choice !== 'ignore' && !pb ? '<small class="ok">→ ' + esc(target(it)) + (rep ? ' · replaces the staged ' + esc(rep) + ' (it moves to superseded)' : '') + '</small>' : '') +
           (pb && it.choice ? '<small class="bad">' + esc(pb) + '</small>' : '') + '</div>';
-      }).join('') + '<button class="btn" id="m-stage">Stage ' + fresh.length + ' attachment(s)</button>' + doneButton(fresh) : '<p class="mut">No new attachments from Rajat in the last 70 days.</p>';
+      }).join('') + '<button class="btn" id="m-stage">Stage ' + fresh.length + ' attachment(s)</button>' + doneButton(fresh) : '<p class="mut">No new attachments from Rajat.</p>';
       h += '</div>';
       // steps 5-6
       var open = Object.keys(S.sources).filter(function (k) { return /^\d{4}-\d{2}$/.test(k) && S.sources[k].ref !== 'main'; }).sort();
       h += '<div class="card"><h3>3 · Test, then good to go</h3>' + (open.length ? open.map(function (k) {
         var x = S.sources[k];
+        var newest = stagedNewest(x.month), tested = S.testOk && S.testOk > newest;
         return '<div class="golive"><b>' + esc(x.month) + '</b><p class="mut">' + esc(x.status) + '</p><p class="mut">First: Test copy › Refresh test copy, and check the new month (Checks tabs say Match, no "Check" rows). Then:</p>' +
+          '<p class="' + (tested ? 'mut' : 'bad') + '">' + (tested ? 'Test copy refreshed with every check passed at ' + esc(ist(S.testOk)) + ', after the last staged file.' : 'No passed test copy Refresh since the last staged file' + (newest ? ' (' + esc(ist(newest)) + ')' : '') + ': Good to go is refused until there is one.') + '</p>' +
           '<input type="text" class="gconf" data-k="' + k + '" placeholder="Type ' + esc(x.month) + ' to confirm"><button class="btn danger" data-go="' + k + '">Good to go: copy to live</button></div>';
       }).join('') : '<p class="mut">No month waiting to go live.</p>') + '</div>';
       $('ml-out').innerHTML = h;
@@ -237,11 +299,16 @@
       return n ? '<div class="mdone"><p class="mut">Old mail handled before the app, or attachments you do not need: Mark as done records each one with no destination, or set to Ignore, as handled. Nothing is copied, moved or deleted, and they are not shown again.</p>' +
         '<button class="btn o" id="m-done">Mark ' + n + ' as done</button></div>' : '';
     }
+    function stagedNewest(M) { return S.staged.filter(function (s) { return s.month === M; }).reduce(function (a, s) { return Math.max(a, Date.parse(s.f.createdTime)); }, 0); }
     function markDone() {
       var its = rest(S.items.filter(function (x) { return !x.done; }));
       if (!its.length) return;
-      var last = its[its.length - 1];
-      if (!window.confirm('Mark ' + its.length + ' attachment(s) as done?\n\nThe newest is ' + last.name + ' (' + last.received + ' IST). They are recorded in the pull request "Attachments marked done" and not shown again. Nothing is staged, copied or deleted.')) return;
+      var after = S.live.ms ? its.filter(function (x) { return x.ms > S.live.ms; }).length : 0;
+      var lines = its.slice(0, 25).map(function (x) { return '• ' + x.name + ' (' + x.received + ')'; });
+      if (its.length > 25) lines.push('… and ' + (its.length - 25) + ' more');
+      if (!window.confirm('Mark these ' + its.length + ' attachment(s) as done?\n\n' + lines.join('\n') +
+        (after ? '\n\n' + after + ' of them were sent after ' + S.live.month + ' went live: make sure none is a new file.' : '') +
+        '\n\nThey are recorded in the pull request "Attachments marked done" and not shown again. Nothing is staged, copied or deleted.')) return;
       busy(true, 'Recording ' + its.length + ' attachment(s) as done…');
       ctx.run('devMarkDone', [its.map(function (it) { return { mail: it.mail, received: it.received, attachment: it.name, decision: it.choice === 'ignore' ? 'ignored (phone app)' : 'marked done (phone app)' }; })]).then(function (r) {
         its.forEach(function (x) { x.done = true; });
@@ -257,7 +324,13 @@
       if (c === 'support') return M + '/Supporting Documents/' + (/\.zip$/i.test(it.name) ? '(unpacked)' : it.name);
       return '';
     }
+    // the staged input file this one replaces: in the same month folder, an Excel file naming the same pay group(s)
+    function replacedInputs(it) {
+      var gs = group(it.name).map(function (x) { return x.g; }).join();
+      return S.staged.filter(function (s) { return s.month === it.month && s.where === it.month && /\.xls[xm]?$/i.test(s.f.name) && group(s.f.name).map(function (x) { return x.g; }).join() === gs; });
+    }
     function replaces(it) {
+      if (it.choice === 'input-replace') { var r = replacedInputs(it); return r.length === 1 ? r[0].f.name : ''; }
       if (!/^(out|loan):/.test(it.choice)) return '';
       var p = prefixOf(it.choice) + ' - ';
       var x = S.staged.filter(function (s) { return s.month === it.month && /Output Files$/.test(s.where) && s.f.name.indexOf(p) === 0; })[0];
@@ -266,15 +339,23 @@
 
     function load(keep) {
       if (!keep) say(''); busy(true, 'Reading staged files, Rajat\'s mail and the manifests…');
-      return Promise.all([loadStaged(), loadMail(), ctx.run('devSources', []), loadDrive()]).then(function (r) {
-        S.staged = r[0]; S.others = r[1].others; S.sources = r[2] || {};
+      var quiet = function (p) { return p.catch(function () { return null; }); };
+      return ctx.run('devSources', []).then(function (src) {
+        S.sources = src || {};
+        // read back to 30 days before the newest month went live, and at least 70 days (at most a year)
+        S.live = lastLive(S.sources);
+        var now = Date.now(), DAY = 86400000;
+        S.since = Math.max(now - 365 * DAY, Math.min(now - 70 * DAY, S.live.ms ? S.live.ms - 30 * DAY : now));
+        return Promise.all([loadStaged(), loadMail(S.since), src, loadDrive(), quiet(ctx.run('devRefreshState', ['test'])), quiet(ctx.run('devRefreshState', ['live']))]);
+      }).then(function (r) {
+        S.staged = r[0]; S.others = r[1].others; S.lastMail = r[1].last;
+        S.testOk = r[4] && r[4].lastOk ? Date.parse(r[4].lastOk) : 0; S.liveOk = r[5] && r[5].lastOk ? Date.parse(r[5].lastOk) : -1; S.liveNewest = r[3].liveNewest;
         var handled = {};
         Object.keys(S.sources).forEach(function (k) { (S.sources[k].handled || []).forEach(function (a) { handled[a.mail + '|' + a.attachment] = 1; if (a.received) handled[a.received + '|' + a.attachment] = 1; }); });
         S.items = r[1].items.filter(function (x) { return !handled[x.mail + '|' + x.name] && !handled[x.received + '|' + x.name]; });
-        var n0 = S.items.length;
-        S.items = S.items.filter(function (x) { return !onDrive(r[3], x); });
-        S.onDrive = n0 - S.items.length;
         S.items.forEach(function (it) { it.choice = suggest(it); it.month = monthIn(it.name) || mailMonth(it.ms); });
+        var sp = splitOnDrive(S.items, r[3].by);
+        S.items = sp.shown; S.hiddenOnDrive = sp.hidden; S.onDrive = sp.hidden.length;
         busy(false); render();
       }).catch(fail);
     }
@@ -344,15 +425,15 @@
               return kids(st.outputFiles).then(function (now) {
                 var old = now.filter(function (f) { return f.mimeType !== FOLDER && f.name.indexOf(pre + ' - ') === 0; });
                 if (old.length) e.decision += ', replaces ' + old.map(function (f) { return f.name; }).join(', ') + ' (moved to ' + M + '/superseded)';
-                return Promise.all(old.map(function (f) { return move(f.id, st.outputFiles, st.superseded); }));
+                return canMove(old.map(function (f) { return f.id; })).then(function () { return Promise.all(old.map(function (f) { return move(f.id, st.outputFiles, st.superseded); })); });
               }).then(function () { prog('Saving ' + name + '…'); return upload(st.outputFiles, name, it.mime, bytes); }).then(function (f) { e.stagedId = f.id; entries.push(e); });
             }
             if (/^input/.test(c)) {
               e.decision = 'input file (phone app)'; e.finalName = it.name;
-              var pre2 = c === 'input-replace' ? kids(st.monthFolder).then(function (now) {
-                var old = now.filter(function (f) { return f.mimeType !== FOLDER && /\.xls[xm]?$/i.test(f.name); });
-                if (old.length) e.decision += ', replaces ' + old.map(function (f) { return f.name; }).join(', ') + ' (moved to ' + M + '/superseded)';
-                return Promise.all(old.map(function (f) { return move(f.id, st.monthFolder, st.superseded); }));
+              var olds = c === 'input-replace' ? replacedInputs(it) : [];
+              var pre2 = olds.length ? canMove([olds[0].f.id]).then(function () {
+                e.decision += ', replaces ' + olds[0].f.name + ' (moved to ' + M + '/superseded)';
+                return move(olds[0].f.id, olds[0].parent, st.superseded);
               }) : Promise.resolve();
               return pre2.then(function () { return upload(st.monthFolder, it.name, it.mime, bytes); }).then(function (f) { e.stagedId = f.id; entries.push(e); });
             }
@@ -378,15 +459,35 @@
       var x = S.sources[k], M = x.month, typed = document.querySelector('.gconf[data-k="' + k + '"]');
       if (!typed || typed.value.trim() !== M) return say('Type ' + M + ' to confirm Good to go.');
       if (!window.confirm('Good to go for ' + M + '?\n\nThe staged files are copied to the LIVE folder ' + liveFolderName(M) + ' (an older live file of the same pay group moves to Archive), the pull request is merged once its checks pass, then you refresh live.')) return;
-      busy(true, 'Good to go: preparing ' + liveFolderName(M) + '…');
+      busy(true, 'Good to go: checking first…');
       var stMonth, live = {}, copied = [], pr = 0;
-      folder(STAGING, M, false).then(function (id) {
+      // before anything is copied: the pull request's checks passed, and a test copy Refresh passed after the last staged file
+      ctx.run('devGoLiveState', [k]).then(function (g) {
+        if (!g.pr) throw new Error('No open pull request "' + M + ' source files": nothing to put live.');
+        if (g.checks !== 'pass') throw new Error('The checks of pull request #' + g.pr + ' have ' + (g.checks === 'fail' ? 'failed' : g.checks === 'running' ? 'not finished yet' : 'not run') + '. Nothing was copied. ' + (g.checks === 'running' ? 'Try again in a few minutes.' : 'Look at Deploys in the console.'));
+        return ctx.run('devRefreshState', ['test']);
+      }).then(function (t) {
+        var ok = t && t.lastOk ? Date.parse(t.lastOk) : 0, newest = stagedNewest(M);
+        if (!ok || ok <= newest) throw new Error('The test copy has not been refreshed with every check passed since the last staged file (' + ist(newest) + '). Nothing was copied. Test copy › Refresh test copy, check it, then press Good to go again.');
+        prog('Good to go: preparing ' + liveFolderName(M) + '…');
+        return folder(STAGING, M, false);
+      }).then(function (id) {
         if (!id) throw new Error('Nothing staged for ' + M + '.');
         stMonth = id;
         return folder(PROJECT, liveFolderName(M), true);
       }).then(function (lm) { live.month = lm; return folder(lm, 'Output Files', true); }).then(function (lo) {
         live.out = lo;
         return Promise.all([kids(stMonth), kids(live.out), kids(live.month)]);
+      }).then(function (r) {
+        var inside = r[0], liveOut = r[1], liveMonth = r[2];
+        var outF = inside.filter(function (f) { return f.mimeType === FOLDER && f.name === 'Output Files'; })[0];
+        return (outF ? kids(outF.id) : Promise.resolve([])).then(function (outFiles) {
+          // every live file that will move to Archive must be movable by this person, else stop before copying anything
+          var moving = [];
+          outFiles.forEach(function (f) { if (f.mimeType === FOLDER) return; var pre = f.name.split(' - ')[0] + ' - '; liveOut.forEach(function (l) { if (l.mimeType !== FOLDER && l.name.indexOf(pre) === 0) moving.push(l.id); }); });
+          inside.forEach(function (f) { if (f.mimeType === FOLDER) return; liveMonth.forEach(function (l) { if (l.mimeType !== FOLDER && l.name === f.name) moving.push(l.id); }); });
+          return canMove(moving).then(function () { return r; });
+        });
       }).then(function (r) {
         var inside = r[0], liveOut = r[1], liveMonth = r[2], q = Promise.resolve();
         var outF = inside.filter(function (f) { return f.mimeType === FOLDER && f.name === 'Output Files'; })[0];
@@ -454,7 +555,7 @@
         return folder(STAGING, 'superseded', true).then(function (sup) { return move(stMonth, STAGING, sup, M + ' - live ' + dd); });
       }).then(function () {
         busy(false);
-        say(M + ' is live: ' + copied.length + ' file(s) in ' + liveFolderName(M) + ', pull request #' + pr + ' merged. Last step: Refresh live (button below).', true);
+        say(M + ' is live: ' + copied.length + ' file(s) in ' + liveFolderName(M) + ', pull request #' + pr + ' merged. Last step: Refresh live (button below). Until then this screen keeps reminding you.', true);
         $('ml-out').insertAdjacentHTML('afterbegin', '<div class="card"><button class="btn danger" id="m-refresh">Refresh live now</button></div>');
       }).catch(fail);
     }
@@ -471,10 +572,11 @@
         var x = S.staged[Number(t.getAttribute('data-sup'))];
         if (!window.confirm('Move ' + x.f.name + ' to ' + x.month + '/superseded?')) return;
         busy(true, 'Moving…');
-        folder(x.monthId, 'superseded', true).then(function (sup) { return move(x.f.id, x.parent, sup); }).then(function () { busy(false); say('Moved to superseded.', true); return load(true); }).catch(fail);
+        canMove([x.f.id]).then(function () { return folder(x.monthId, 'superseded', true); }).then(function (sup) { return move(x.f.id, x.parent, sup); }).then(function () { busy(false); say('Moved to superseded.', true); return load(true); }).catch(fail);
       }
       if (t.id === 'm-stage') stage();
       if (t.id === 'm-done') markDone();
+      if (t.id === 'm-showd') { (S.hiddenOnDrive || []).forEach(function (it) { it.fromDrive = true; S.items.push(it); }); S.items.sort(function (a, b) { return a.ms - b.ms; }); S.hiddenOnDrive = []; S.onDrive = 0; render(); }
       if (t.getAttribute('data-go')) goLive(t.getAttribute('data-go'));
       if (t.id === 'm-refresh') ctx.refreshLive();
     });
