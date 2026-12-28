@@ -108,3 +108,4 @@ main{max-width:720px;margin:0 auto;padding:16px 16px max(28px,env(safe-area-inse
 .dev .pick input.mon{width:92px;flex:none;margin:0;height:40px}
 #ml-prog{margin:0 0 8px;font-size:13px;color:var(--mut)}
 .dev .row input.tick{flex:none;width:22px;height:22px;margin:0;padding:0;accent-color:var(--ink)}
+.dev .acts{display:flex;flex-wrap:wrap;gap:8px;padding:12px 0 8px;border-top:1px solid var(--line)}.dev .btn.wide{display:block;width:100%;margin-top:4px}

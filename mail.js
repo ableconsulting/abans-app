@@ -269,15 +269,21 @@
       var xs = picked(); if (!xs.length) return;
       if (!window.confirm('Move these ' + xs.length + ' file(s) to superseded? They are kept, not deleted.\n\n' + xs.map(function (x) { return x.where + '/' + x.f.name + ' (staged ' + ist(Date.parse(x.f.createdTime)) + ')'; }).join('\n'))) return;
       busy(true, 'Checking Drive…');
-      var sups = {}, done = 0;
+      var sups = {}, done = 0, failed = [];
       canMove(xs.map(function (x) { return x.f.id; })).then(function () {
         return xs.reduce(function (q, x) { return q.then(function () {
           prog('Moving ' + (done + 1) + ' of ' + xs.length + ': ' + x.f.name + '…');
           return (sups[x.monthId] ? Promise.resolve(sups[x.monthId]) : folder(x.monthId, 'superseded', true).then(function (id) { sups[x.monthId] = id; return id; }))
-            .then(function (sup) { return move(x.f.id, x.parent, sup); }).then(function () { done++; delete S.pick[x.f.id]; });
+            .then(function (sup) { return move(x.f.id, x.parent, sup); }).then(function () { done++; delete S.pick[x.f.id]; })
+            // one file failing does not stop the others; each failure is named at the end
+            .catch(function (e) { if (e && e.message === 'signin') throw e; failed.push(x.f.name + ': ' + String(e && e.message || e)); });
         }); }, Promise.resolve());
-      }).then(function () { busy(false); say('Moved ' + done + ' file(s) to superseded.', true); return load(true); })
-        .catch(function (e) { if (done) { say('Moved ' + done + ' of ' + xs.length + ' before an error: ' + String(e && e.message || e)); busy(false); return load(true); } fail(e); });
+      }).then(function () {
+        busy(false);
+        if (failed.length) say('Moved ' + done + ' of ' + xs.length + ' file(s) to superseded. Not moved (still ticked, press Supersede selected again): ' + failed.join(' · '));
+        else say('Moved ' + done + ' file(s) to superseded.', true);
+        return load(true);
+      }).catch(function (e) { if (done) { busy(false); say('Moved ' + done + ' of ' + xs.length + ' before an error: ' + String(e && e.message || e)); return load(true); } fail(e); });
     }
 
     function render() {
@@ -286,8 +292,8 @@
       h += '<div class="card"><h3>1 · Already staged (test copy)</h3>' + (S.staged.length ? '<p class="mut">Everything in 0.Test/Incoming. Keep it, or move it to superseded (kept, not deleted).</p>' + S.staged.map(function (x, i) {
         return '<div class="row"><input type="checkbox" class="tick" data-pk="' + i + '"' + (S.pick[x.f.id] ? ' checked' : '') + ' aria-label="Select ' + esc(x.f.name) + '"><span class="t"><b>' + esc(x.f.name) + '</b><small>' + esc(x.where) + ' · staged ' + esc(ist(Date.parse(x.f.createdTime))) + (dupOf(x) ? ' · <span class="bad">duplicate of the copy staged ' + esc(ist(Date.parse(dupOf(x).f.createdTime))) + '</span>' : '') + '</small></span><button class="btn o sm" data-sup="' + i + '">Supersede</button></div>';
       }).join('') + (function () { var n = picked().length, d = S.staged.filter(dupOf).length;
-        return '<div class="row">' + (d ? '<button class="btn o sm" id="m-dups">Tick the ' + d + ' duplicate' + (d > 1 ? 's' : '') + '</button>' : '') + (n ? '<button class="btn o sm" id="m-none">Clear ticks</button>' : '') +
-          '<button class="btn sm" id="m-supsel"' + (n ? '' : ' disabled') + '>Supersede selected (' + n + ')</button></div>'; })() : '<p class="mut">Nothing staged.</p>') + '</div>';
+        return '<div class="acts">' + (d ? '<button class="btn o sm" id="m-dups">Tick the ' + d + ' duplicate' + (d > 1 ? 's' : '') + '</button>' : '') + (n ? '<button class="btn o sm" id="m-none">Clear ticks</button>' : '') + '</div>' +
+          '<button class="btn wide" id="m-supsel"' + (n ? '' : ' disabled') + '>Supersede selected (' + n + ')</button>'; })() : '<p class="mut">Nothing staged.</p>') + '</div>';
       // steps 1-3
       var fresh = S.items.filter(function (x) { return !x.done; }), DAY = 86400000;
       if (S.liveOk >= 0 && S.liveNewest > S.liveOk) h = '<div class="card warn"><b>Live is not refreshed.</b><p class="mut">A payroll file in the live folders (saved ' + esc(ist(S.liveNewest)) + ') is newer than the last live Refresh' + (S.liveOk ? ' (' + esc(ist(S.liveOk)) + ')' : '') + '. The live dashboards still show the old data.</p><button class="btn danger" id="m-refresh">Refresh live now</button></div>' + h;
