@@ -6,7 +6,7 @@
   'use strict';
   window.ABANS_DEV = function (ctx) {
     // ctx: { id, token(), needScope(), signinAgain(), esc, $ }
-    var esc = ctx.esc, $ = ctx.$, S = null, TAB = 'home', busy = 0;
+    var esc = ctx.esc, $ = ctx.$, S = null, TAB = 'home', busy = 0, loadingS = false;
 
     function when(s) { return s ? new Date(s).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : ''; }
     function badge(s) {
@@ -105,6 +105,8 @@
       TAB = t;
       Array.prototype.forEach.call(document.querySelectorAll('#d-tabs button'), function (b) { var on = b.getAttribute('data-t') === t; b.setAttribute('aria-selected', String(on)); if (on && b.scrollIntoView) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
       say('');
+      // a tab tapped before the console's state has arrived (or after it failed): load it first, then show that tab
+      if (!S) { $('d-out').innerHTML = '<div class="loading"><span class="spin"></span>Loading…</div>'; if (!loadingS) { loadingS = true; run('devState', []).then(function (x) { loadingS = false; S = x; tab(TAB); }, function (e) { loadingS = false; if (e.message !== 'signin') $('d-out').innerHTML = '<div class="card"><h3>The console did not answer</h3><p class="mut">' + esc(e.message || String(e)) + '</p><p class="mut">Tap a tab to try again.</p></div>'; }); } return; }
       if (t === 'home') home(); else if (t === 'settings') settings(); else list();
     }
 
@@ -127,7 +129,7 @@
       run: run, // for the home screen's Refresh button (app.js)
       open: function () {
         S = null; $('d-out').innerHTML = '<div class="loading"><span class="spin"></span>Loading…</div>'; say('');
-        call('devState', [], function (x) { S = x; tab('home'); });
+        TAB = 'home'; tab('home'); // loads the state first
       }
     };
   };
