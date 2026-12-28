@@ -11,7 +11,8 @@ dashboards, read straight from Drive with the signed-in person's own access, ins
   On a phone whose Chrome uses a personal Gmail it shows "Sorry, unable to open the file at present" (it opened only in
   Incognito), and it refuses to load inside a frame. Reading the files through the Drive API with the app's own Google
   sign-in works whatever account the browser uses.
-- **What is not in the app yet:** the Audit tab and saving JV remarks (both need the Apps Script page). The menu's
+- **Audit tab** (auditors only): the executive Audit dashboard from Claude's Audit System Files; its code comes from the console project. **Good to go** on the Rajat's mail screen is refused until the month's audit allows it (an audit newer than the last staged file, complete, every Stop item closed).
+- **What is not in the app yet:** saving JV remarks (needs the Apps Script page). The menu's
   **Open in browser** link opens the Apps Script page (`DASHBOARDS_URL`).
 - **Test copy** (Live / Test switch on the home screen, and the console's Home): the test copy's dashboards, read from its own
   Drive folders (`TEST_ROOTS` in `app.js`, from `config/test.json` in abans-payroll-code), in an orange TEST look. The switch

@@ -510,6 +510,10 @@
       ctx.run('devGoLiveState', [k]).then(function (g) {
         if (!g.pr) throw new Error('No open pull request "' + M + ' source files": nothing to put live.');
         if (g.checks !== 'pass') throw new Error('The checks of pull request #' + g.pr + ' have ' + (g.checks === 'fail' ? 'failed' : g.checks === 'running' ? 'not finished yet' : 'not run') + '. Nothing was copied. ' + (g.checks === 'running' ? 'Try again in a few minutes.' : 'Look at Deploys in the console.'));
+        // the month's audit (Audit System Files): done in full, every Stop item closed on the Audit tab, and newer than the last staged file
+        var au = g.audit || { ok: false, why: 'the console did not say whether the audit allows it' };
+        if (!au.ok) throw new Error('The audit of ' + M + ' blocks Good to go: ' + au.why + '. Nothing was copied. See the Audit tab of the ' + M + ' dashboard (test copy).');
+        if (!au.auditAt || Date.parse(au.auditAt) <= stagedNewest(M)) throw new Error('The audit of ' + M + ' (' + (au.auditAt ? ist(Date.parse(au.auditAt)) : 'no time') + ') is older than the last staged file (' + ist(stagedNewest(M)) + '). Nothing was copied. Ask Claude to run "Audit System Files ' + M + '" again.');
         return ctx.run('devRefreshState', ['test']);
       }).then(function (t) {
         var ok = t && t.lastOk ? Date.parse(t.lastOk) : 0, newest = stagedNewest(M);
