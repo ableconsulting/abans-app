@@ -27,6 +27,9 @@
   var TEST_ROOTS = { main: '1uJZsKd_uzHtkCejvPxt9gioPIoElmUlH', other: '1-8O2kpnxStrwg45UsvxRGvTDRj39lbiC' };
   var LIVE_ROOTS = { main: MAIN_ROOT, other: OTHER_ROOT };
   // SHA-256 of the two developer accounts (only shows the menu link; the console itself checks who you are)
+  // the auditors (SHA-256 of the e-mail, as DEV_HASHES): AUDITORS in apps-script/refresh/Audit.gs of abans-payroll-code
+  var AUDIT_HASHES = ['ad30439e05d57d4c568c2aa495998fc73cd910ddb11d0733c046f9c96c738ae7', 'b0bae52ed797656392f022552cefc664f25fb8fc1d8ec89a07b970aaad37e18f', 'a656c5fc7f6bb2e7d2b757fd8993fc08ba7821307fbd8586b7cc49879f92633d'];
+  var auditor = false, auditUi = null, viewEnv = 'live';
   var DEV_HASHES = ['ad30439e05d57d4c568c2aa495998fc73cd910ddb11d0733c046f9c96c738ae7', 'b0bae52ed797656392f022552cefc664f25fb8fc1d8ec89a07b970aaad37e18f'];
   var REPORT_ORDER = ['Payroll JV Summary (MIS-01)', 'Grouped Payroll JV Summary (MIS-02)', 'Tax & Contributions Summary', 'Food Coupons', 'PF', 'ESIC', 'PT', 'Income Tax', 'Loan Deduction Summary', 'NPS'];
   var MON = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
@@ -200,6 +203,9 @@
         if ($('refresh')) $('refresh').hidden = !(dev && DEV_HASHES.indexOf(hex) >= 0);
         // Rajat's mail reaches office@'s mailbox, and the files it stages must be owned by office@: office@ only
         if ($('m-mail')) $('m-mail').hidden = !(mail && DEV_HASHES.indexOf(hex) >= 0);
+        // the Audit tab: auditors; it needs the console's permission once (developers have it already)
+        auditor = !!dev && AUDIT_HASHES.indexOf(hex) >= 0;
+        if ($('m-audit')) $('m-audit').hidden = !auditor || hasDevScope();
       });
     }
   }
@@ -336,7 +342,10 @@
     $('frame').hidden = true; $('v-loading').hidden = false;
     $('v-msg').textContent = 'Opening' + (f.size ? ' (' + (Number(f.size) / 1048576).toFixed(1) + ' MB)' : '') + '…';
     history.pushState({ v: 1 }, '', REDIRECT + '#view');
+    viewEnv = env;
     content(f.id).then(function (html) {
+      return withAudit(html).then(null, function () { return html; }); // the dashboard opens even if the Audit tab cannot be added
+    }).then(function (html) {
       if ($('s-view').hidden) return;
       if (month) html = html.replace(/<head>/i, '<head><script>window.ABANS_MONTH=' + JSON.stringify(month) + ';</script>');
       var fr = $('frame');
@@ -348,6 +357,33 @@
       $('v-loading').querySelector('.spin').hidden = true;
     });
   }
+  // ------------------------------------------------------------------ the Audit tab (auditors only)
+  // Its page code comes from the console project (devAuditUi, auditors only): it is not in this app's public files. In the
+  // dashboard's frame, a stand-in for google.script.run passes each Audit tab request here; the app sends it on with the
+  // person's own sign-in (devAudit, live or test copy) and passes the answer back. The frame never sees the sign-in.
+  var AUDIT_BRIDGE = '(function(){var n=0,W={};window.addEventListener("message",function(e){var d=e.data;if(e.source!==parent||!d||!d.abansAuditReply)return;var w=W[d.id];if(!w)return;delete W[d.id];' +
+    'if(d.ok){if(w.ok)w.ok(d.result);}else if(w.bad)w.bad(new Error(d.error));});function R(){var ok,bad,r={withSuccessHandler:function(f){ok=f;return r;},withFailureHandler:function(f){bad=f;return r;},' +
+    'auditCall:function(a,o){var id=++n;W[id]={ok:ok,bad:bad};parent.postMessage({abansAudit:1,id:id,action:a,o:o},"*");}};return r;}window.google=window.google||{};google.script={get run(){return R();}};})();';
+  function withAudit(html) {
+    if (!auditor || !dev || !hasDevScope() || !/<script id="abans-meta"/.test(html)) return Promise.resolve(html);
+    if (!auditUi) auditUi = dev.run('devAuditUi', []).catch(function (e) { auditUi = null; throw e; });
+    return auditUi.then(function (u) {
+      var cfg = { me: u.me, app: true };
+      var js = String(u.js).replace(/<\/(script)/gi, '<\\/$1'), css = String(u.css).replace(/<\/(style)/gi, '<\\/$1');
+      return html.replace(/<head>/i, function () {
+        return '<head><style>' + css + '</style><script>window.ABANS_AUDIT=' + JSON.stringify(cfg).replace(/</g, '\\u003c') + ';</script><script>' + AUDIT_BRIDGE + '</script><script>' + js + '</script>';
+      });
+    });
+  }
+  window.addEventListener('message', function (e) {
+    var fr = $('frame'), d = e.data;
+    if (!fr || e.source !== fr.contentWindow || !d || d.abansAudit !== 1 || !dev) return;
+    var reply = function (m) { m.abansAuditReply = 1; m.id = d.id; if (fr.contentWindow) fr.contentWindow.postMessage(m, '*'); };
+    dev.run('devAudit', [viewEnv, String(d.action || ''), d.o || {}]).then(function (r) { reply({ ok: true, result: r }); },
+      function (err) { reply({ ok: false, error: err.message === 'signin' ? 'Sign in again, then try again.' : err.message }); });
+  });
+  function turnOnAudit() { $('menu').hidden = true; signIn(false, true); }
+
   // ------------------------------------------------------------------ developer console (dev.js)
 
   function hasDevScope() { return (ss.getItem('abans_scope') || '').indexOf(DEV_SCOPE) >= 0; }
@@ -396,6 +432,7 @@
   $('d-back').addEventListener('click', function () { history.back(); });
   if ($('mb-back')) $('mb-back').addEventListener('click', function () { history.back(); });
   if ($('m-mail')) $('m-mail').addEventListener('click', function (e) { e.preventDefault(); if (mail) openMail(); });
+  if ($('m-audit')) $('m-audit').addEventListener('click', function (e) { e.preventDefault(); turnOnAudit(); });
   $('m-dev').addEventListener('click', function (e) { if (dev) { e.preventDefault(); openDev(); } });
   window.addEventListener('popstate', function () { if (!$('s-view').hidden) closeView(); else if (!$('s-dev').hidden || ($('s-mail') && !$('s-mail').hidden)) show('s-home'); });
 
