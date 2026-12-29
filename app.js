@@ -304,9 +304,10 @@
   // ------------------------------------------------------------------ Refresh (developers; through the console project)
 
   // runs the same Refresh as the Refresh page, on live or on the test copy, and shows how it ended
-  function refreshNow(target, asked) {
+  function refreshNow(target, asked, changes) {
     if (!dev || !$('refresh')) return;
     var st = $('r-st'), go = $('r-go');
+    if ($('r-map')) $('r-map').remove();
     function say(t, cls) { st.textContent = t; st.className = 'r-st' + (cls ? ' ' + cls : ''); }
     if (!asked && target === 'live' && !window.confirm('Refresh the LIVE dashboards?\n\nThis rebuilds the dashboards everyone sees from the files on Drive (about 2 minutes). Nothing is written if a check fails.')) return;
     if (!hasDevScope()) { ss.setItem('abans_after', 'refresh:' + target); return signIn(false, true); }
@@ -315,7 +316,11 @@
     function done(r) {
       go.disabled = false;
       if (r.busy) return say('A refresh is already running' + (r.by ? ' (started by ' + r.by + ')' : '') + '. Try again in a few minutes.', 'err');
-      if (r.needMap) return say('New columns in the files need a JV group (' + r.columns + '). Open the Refresh page in a browser to choose them; nothing was changed.', 'err');
+      if (r.needMap) {
+        if (!r.unmapped || !r.unmapped.length) return say('New columns in the files need a JV group (' + r.columns + '). Open the Refresh page in a browser to choose them; nothing was changed.', 'err');
+        say('Nothing was changed yet: ' + r.unmapped.length + ' new column' + (r.unmapped.length > 1 ? 's need' : ' needs') + ' a JV group (Grouped Payroll JV Summary, MIS-02). Choose one for each, then Save and refresh.', 'err');
+        return askMap(r, target);
+      }
       if (r.error) return say('Refresh failed: ' + r.error, 'err');
       say('Refresh done: all checks passed · ' + r.written + ' files written · ' + r.seconds + ' s.', 'ok');
       fileCache = {};
@@ -329,10 +334,47 @@
         }).catch(function (e) { if (e.message === 'signin') return; poll(); });
       }, 10000);
     }
-    dev.run('devRefresh', [target]).then(function (r) { if (r && r.running && !r.busy) poll(); else done(r || {}); })
+    dev.run('devRefresh', changes ? [target, changes] : [target]).then(function (r) { if (r && r.running && !r.busy) poll(); else done(r || {}); })
       .catch(function (e) { if (e.message === 'signin') return; if (/HTTP 5\d\d|timed? ?out|deadline/i.test(e.message)) return poll(); go.disabled = false; say('Refresh failed: ' + e.message, 'err'); });
   }
   if ($('r-go')) $('r-go').addEventListener('click', function () { refreshNow(env); });
+
+  // new columns with no JV group: one row each (amount in the latest month, a group of the same side, or a new group);
+  // the Refresh app accepts groups only for the columns it just asked for, saves them with who chose them, then refreshes
+  function askMap(r, target) {
+    var inr = function (n) { return (+n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 }); };
+    var box = document.createElement('div'); box.className = 'r-map'; box.id = 'r-map';
+    box.innerHTML = '<p class="r-mh">Map ' + r.unmapped.length + ' column' + (r.unmapped.length > 1 ? 's' : '') + ' to JV groups · ' + (target === 'test' ? 'test copy' : 'live') + '</p>' +
+      '<p class="r-mn">' + (target === 'test' ? 'Saved in the test copy only: the live Refresh asks again.' : 'Saved for everyone; asked only once.') + ' A Debit column goes in a Debit group, a Credit column in a Credit group.</p>' +
+      r.unmapped.map(function (u, i) {
+        var opts = (r.groups || []).filter(function (g) { return g.side === u.side; }).sort(function (a, b) { return a.order - b.order; })
+          .map(function (g) { return '<option' + (g.name === u.current ? ' selected' : '') + '>' + esc(g.name) + '</option>'; }).join('');
+        return '<div class="r-row" data-i="' + i + '"><b>' + esc(u.col) + '</b><small>' + (u.side === 'Debit' ? 'Gross(A) component · Debit' : 'Total Deductions(C) component · Credit') +
+          ' · ' + esc(r.latest || '') + ': ₹' + inr(u.amount) + '</small>' +
+          '<select aria-label="Group for ' + esc(u.col) + '"><option value="">Choose a group…</option>' + opts + '<option value="__new">+ New group…</option></select></div>';
+      }).join('') +
+      '<div class="r-mf"><span id="r-left"></span><button type="button" id="r-cancel" class="o">Cancel</button><button type="button" id="r-save" disabled>Save and refresh</button></div>';
+    $('refresh').appendChild(box);
+    function val(row) { var s = row.querySelector('select'), n = row.querySelector('input'); return s.value === '__new' ? (n ? n.value.trim() : '') : s.value; }
+    function upd() {
+      var left = 0; Array.prototype.forEach.call(box.querySelectorAll('.r-row'), function (row) { if (!val(row)) left++; });
+      $('r-left').textContent = left ? left + ' left' : 'All chosen'; $('r-save').disabled = !!left;
+    }
+    box.addEventListener('change', function (e) {
+      var s = e.target.closest('select'); if (!s) return;
+      var row = s.parentNode, n = row.querySelector('input');
+      if (s.value === '__new') { if (!n) { row.insertAdjacentHTML('beforeend', '<input maxlength="60" placeholder="New group name" aria-label="New group name">'); n = row.querySelector('input'); } n.focus(); }
+      else if (n) n.remove();
+      upd();
+    });
+    box.addEventListener('input', upd);
+    $('r-cancel').addEventListener('click', function () { box.remove(); $('r-st').textContent = 'Not refreshed: the new columns still need a JV group.'; });
+    $('r-save').addEventListener('click', function () {
+      var ch = Array.prototype.map.call(box.querySelectorAll('.r-row'), function (row) { var u = r.unmapped[+row.getAttribute('data-i')]; return { col: u.col, group: val(row), side: u.side }; });
+      refreshNow(target, true, ch);
+    });
+    upd(); var f = box.querySelector('select'); if (f) f.focus();
+  }
 
   // ------------------------------------------------------------------ a dashboard
 
