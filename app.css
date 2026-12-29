@@ -99,6 +99,12 @@ main{max-width:720px;margin:0 auto;padding:16px 16px max(28px,env(safe-area-inse
 .refresh button:disabled{opacity:.5}
 .is-test .refresh button{border-color:#b45309;color:#b45309}
 .r-st{font-size:13px;color:var(--mut);flex-basis:100%}.r-st.ok{color:#166534}.r-st.err{color:#b91c1c}
+.r-map{flex-basis:100%;border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:#fff}
+.r-mh{margin:0 0 4px;font-weight:600;font-size:15px}.r-mn{margin:0 0 6px;color:var(--mut);font-size:12.5px}
+.r-row{border-top:1px solid var(--line);padding:10px 0;display:flex;flex-direction:column;gap:6px}.r-row b{font-size:14px;overflow-wrap:anywhere}.r-row small{color:var(--mut);font-size:12px}
+.r-row select,.r-row input{height:42px;border:1px solid #d4d4d8;border-radius:10px;padding:0 10px;font:inherit;font-size:15px;background:#fff;width:100%;box-sizing:border-box}
+.r-mf{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);padding-top:10px}.r-mf span{flex:1;color:var(--mut);font-size:13px}
+.refresh .r-mf button{border-radius:10px;height:40px}.refresh .r-mf #r-save{background:var(--ink);color:#fff}.refresh .r-mf #r-save:disabled{opacity:.4}
 
 /* Rajat's mail */
 .dev .att{border-top:1px solid var(--line);padding:11px 0}.dev .att:first-of-type{border-top:0}
